@@ -6,7 +6,7 @@ import {
     useReactTable,
     type ColumnDef,
 } from '@tanstack/react-table';
-import { endOfMonth, format, parseISO } from 'date-fns';
+import { parseISO } from 'date-fns';
 import {
     ArrowDownToLine,
     ArrowUpFromLine,
@@ -16,7 +16,7 @@ import {
     WalletCards,
 } from 'lucide-react';
 import QueryString from 'qs';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import ColumnVisibilityDropdown from '@/components/column-visibility-dropdown';
 import DataTable from '@/components/data-table';
 import DateRangePicker from '@/components/date-range-picker';
@@ -33,13 +33,6 @@ import {
     CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import AppLayout from '@/layouts/app-layout';
 import type { Pagination } from '@/lib/model';
 import { cn, formatDate, toRupiah } from '@/lib/utils';
@@ -51,7 +44,6 @@ type StockValuationData = {
     product_sku: string;
     category_name: string | null;
     product_unit_name: string;
-    location_name: string | null;
     opening_qty: number;
     opening_hpp: number;
     opening_value: number;
@@ -78,25 +70,12 @@ type Option = {
     label: string;
 };
 
-type Mode = 'combined' | 'location';
-
 type Props = {
     pagination?: Pagination<StockValuationData>;
     summary?: Summary;
     locationOptions: Option[];
     start_at: string;
     end_at: string;
-    mode: Mode;
-};
-
-// Nilai "yyyy-MM" bila periode tepat satu bulan penuh, selain itu kosong.
-const fullMonthOf = (startAt: string, endAt: string): string => {
-    const start = parseISO(startAt);
-
-    return start.getDate() === 1 &&
-        format(endOfMonth(start), 'yyyy-MM-dd') === endAt
-        ? format(start, 'yyyy-MM')
-        : '';
 };
 
 const title = 'Laporan Nilai Stok';
@@ -119,51 +98,47 @@ const qtyCell = (value: number) => (
 
 const columnHelper = createColumnHelper<StockValuationData>();
 
-const buildColumns = (mode: Mode) =>
-    [
-        columnHelper.accessor('product_name', { header: 'Produk' }),
-        columnHelper.accessor('product_sku', { header: 'SKU' }),
-        columnHelper.accessor('category_name', {
-            header: 'Kategori',
-            cell: (info) => info.getValue() ?? '-',
-        }),
-        ...(mode === 'location'
-            ? [columnHelper.accessor('location_name', { header: 'Lokasi' })]
-            : []),
-        columnHelper.accessor('product_unit_name', { header: 'Satuan' }),
-        columnHelper.accessor('opening_qty', {
-            header: 'Saldo Awal',
-            cell: (info) => qtyCell(info.getValue()),
-        }),
-        columnHelper.accessor('opening_hpp', {
-            header: 'HPP Awal',
-            cell: (info) => toRupiah(info.getValue()),
-        }),
-        columnHelper.accessor('opening_value', {
-            header: 'Nilai Awal',
-            cell: (info) => toRupiah(info.getValue()),
-        }),
-        columnHelper.accessor('qty_in', {
-            header: 'Masuk',
-            cell: (info) => number(info.getValue()),
-        }),
-        columnHelper.accessor('qty_out', {
-            header: 'Keluar',
-            cell: (info) => number(info.getValue()),
-        }),
-        columnHelper.accessor('closing_qty', {
-            header: 'Saldo Akhir',
-            cell: (info) => qtyCell(info.getValue()),
-        }),
-        columnHelper.accessor('closing_hpp', {
-            header: 'HPP Akhir',
-            cell: (info) => toRupiah(info.getValue()),
-        }),
-        columnHelper.accessor('closing_value', {
-            header: 'Nilai Akhir',
-            cell: (info) => toRupiah(info.getValue()),
-        }),
-    ] as ColumnDef<StockValuationData>[];
+const columns = [
+    columnHelper.accessor('product_name', { header: 'Produk' }),
+    columnHelper.accessor('product_sku', { header: 'SKU' }),
+    columnHelper.accessor('category_name', {
+        header: 'Kategori',
+        cell: (info) => info.getValue() ?? '-',
+    }),
+    columnHelper.accessor('product_unit_name', { header: 'Satuan' }),
+    columnHelper.accessor('opening_qty', {
+        header: 'Saldo Awal',
+        cell: (info) => qtyCell(info.getValue()),
+    }),
+    columnHelper.accessor('opening_hpp', {
+        header: 'HPP Awal',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+    columnHelper.accessor('opening_value', {
+        header: 'Nilai Awal',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+    columnHelper.accessor('qty_in', {
+        header: 'Masuk',
+        cell: (info) => number(info.getValue()),
+    }),
+    columnHelper.accessor('qty_out', {
+        header: 'Keluar',
+        cell: (info) => number(info.getValue()),
+    }),
+    columnHelper.accessor('closing_qty', {
+        header: 'Saldo Akhir',
+        cell: (info) => qtyCell(info.getValue()),
+    }),
+    columnHelper.accessor('closing_hpp', {
+        header: 'HPP Akhir',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+    columnHelper.accessor('closing_value', {
+        header: 'Nilai Akhir',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+] as ColumnDef<StockValuationData>[];
 
 const defaultColumn: VisibilityState = {
     opening_hpp: false,
@@ -231,10 +206,8 @@ export default ({
     locationOptions,
     start_at,
     end_at,
-    mode,
 }: Props) => {
     const data = pagination?.data ?? [];
-    const columns = useMemo(() => buildColumns(mode), [mode]);
 
     const [columnVisibility, setColumnVisibility] =
         useState<VisibilityState>(cachedColumn);
@@ -266,20 +239,20 @@ export default ({
     const [excludeLocs, setExcludeLocs] =
         useState<number[]>(initialExcludeLocs);
 
-    // Jalan pintas bulan: isi rentang tanggal 1 s/d akhir bulan, filter lain tetap.
-    const handleMonthChange = (value: string) => {
-        if (!value) return;
+    // Ganti satu parameter tampilan (mode/pencarian) tanpa mengubah filter lain.
+    const visitWith = (changes: Record<string, string | undefined>) => {
+        const query: Record<string, unknown> = { ...params, ...changes };
+        delete query.page;
 
-        const start = parseISO(`${value}-01`);
-        const rest = { ...params };
-        delete rest.month;
-        delete rest.page;
-
-        router.get(reportStockValuation.index().url, {
-            ...rest,
-            start_at: format(start, 'yyyy-MM-dd'),
-            end_at: format(endOfMonth(start), 'yyyy-MM-dd'),
+        router.get(reportStockValuation.index().url, query as never, {
+            preserveScroll: true,
         });
+    };
+
+    const handleSearch = (event: React.FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        const value = new FormData(event.currentTarget).get('search');
+        visitWith({ search: String(value ?? '') || undefined });
     };
 
     const handleExport = () => {
@@ -289,6 +262,69 @@ export default ({
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <Head title={title} />
+
+            {/* Filter data: sama dengan dashboard (lokasi, rentang tanggal, Cari). */}
+            <Form className="mb-4">
+                <input
+                    type="hidden"
+                    name="select_all_location"
+                    value={selectAllLocation ? '1' : '0'}
+                />
+                {locs.map((id, i) => (
+                    <input
+                        key={`loc-${i}`}
+                        type="hidden"
+                        name="locs[]"
+                        value={id}
+                    />
+                ))}
+                {excludeLocs.map((id, i) => (
+                    <input
+                        key={`ex-loc-${i}`}
+                        type="hidden"
+                        name="exclude_locs[]"
+                        value={id}
+                    />
+                ))}
+                {params.search && (
+                    <input
+                        type="hidden"
+                        name="search"
+                        value={String(params.search)}
+                    />
+                )}
+
+                <div className="flex w-full flex-col gap-3 lg:w-auto lg:flex-row lg:items-center lg:gap-2">
+                    <div className="w-full lg:w-auto">
+                        <LocationDropdown
+                            multiSelect
+                            options={locationOptions.map((l) => ({
+                                id: Number(l.value),
+                                name: l.label,
+                            }))}
+                            defaultSelectAll={initialSelectAll}
+                            defaultIds={initialLocs}
+                            defaultExcludeIds={initialExcludeLocs}
+                            handleSelectAllChange={setSelectAllLocation}
+                            handleIdsChange={setLocs}
+                            handleExcludeIdsChange={setExcludeLocs}
+                        />
+                    </div>
+
+                    <div className="w-full lg:w-auto">
+                        <DateRangePicker
+                            key={`range-${start_at}-${end_at}`}
+                            defaultStartDate={parseISO(start_at)}
+                            defaultEndDate={parseISO(end_at)}
+                        />
+                    </div>
+
+                    <Button type="submit" className="w-full lg:w-auto">
+                        <Search className="h-4 w-4" />
+                        Cari
+                    </Button>
+                </div>
+            </Form>
 
             <DeferredData
                 data="summary"
@@ -339,87 +375,35 @@ export default ({
 
             <Card>
                 <CardContent>
-                    <Form className="mb-4 grid gap-2 lg:flex lg:justify-between">
-                        <ColumnVisibilityDropdown table={table} />
-
-                        <div className="grid gap-2 lg:flex">
-                            <Input
-                                name="search"
-                                placeholder="Cari produk / SKU..."
-                                defaultValue={String(params.search ?? '')}
-                                className="lg:w-[200px]"
-                            />
-
-                            <Input
-                                key={`month-${start_at}-${end_at}`}
-                                type="month"
-                                defaultValue={fullMonthOf(start_at, end_at)}
-                                onChange={(e) =>
-                                    handleMonthChange(e.target.value)
-                                }
-                                className="lg:w-[170px]"
-                                aria-label="Pilih bulan"
-                                title="Pilih bulan (otomatis isi tanggal 1 s/d akhir bulan)"
-                            />
-
-                            <DateRangePicker
-                                key={`range-${start_at}-${end_at}`}
-                                defaultStartDate={parseISO(start_at)}
-                                defaultEndDate={parseISO(end_at)}
-                            />
-
-                            <Select name="mode" defaultValue={mode}>
-                                <SelectTrigger className="lg:w-[190px]">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="combined">
-                                        Gabungan semua toko
-                                    </SelectItem>
-                                    <SelectItem value="location">
-                                        Per toko
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-
-                            <LocationDropdown
-                                multiSelect
-                                options={locationOptions.map((l) => ({
-                                    id: Number(l.value),
-                                    name: l.label,
-                                }))}
-                                defaultSelectAll={initialSelectAll}
-                                defaultIds={initialLocs}
-                                defaultExcludeIds={initialExcludeLocs}
-                                handleSelectAllChange={setSelectAllLocation}
-                                handleIdsChange={setLocs}
-                                handleExcludeIdsChange={setExcludeLocs}
-                            />
-                            <input
-                                type="hidden"
-                                name="select_all_location"
-                                value={selectAllLocation ? '1' : '0'}
-                            />
-                            {locs.map((id, i) => (
-                                <input
-                                    key={`loc-${i}`}
-                                    type="hidden"
-                                    name="locs[]"
-                                    value={id}
+                    {/* Tampilan tabel: cari produk, kolom, ekspor. */}
+                    <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                            <form
+                                onSubmit={handleSearch}
+                                className="flex gap-2"
+                                role="search"
+                            >
+                                <Input
+                                    key={String(params.search ?? '')}
+                                    name="search"
+                                    placeholder="Cari produk / SKU..."
+                                    defaultValue={String(params.search ?? '')}
+                                    aria-label="Cari produk atau SKU"
+                                    className="sm:w-[220px]"
                                 />
-                            ))}
-                            {excludeLocs.map((id, i) => (
-                                <input
-                                    key={`ex-loc-${i}`}
-                                    type="hidden"
-                                    name="exclude_locs[]"
-                                    value={id}
-                                />
-                            ))}
+                                <Button
+                                    type="submit"
+                                    variant="outline"
+                                    size="icon"
+                                    aria-label="Cari produk"
+                                >
+                                    <Search className="h-4 w-4" />
+                                </Button>
+                            </form>
+                        </div>
 
-                            <Button type="submit">
-                                <Search /> Cari
-                            </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <ColumnVisibilityDropdown table={table} />
                             <PrintPdfButton
                                 url={reportStockValuation.pdf().url}
                             />
@@ -431,14 +415,13 @@ export default ({
                                 <FileSpreadsheet /> Excel
                             </Button>
                         </div>
-                    </Form>
+                    </div>
                     <p className="mb-4 text-sm text-muted-foreground">
                         Nilai dihitung dengan HPP per tanggal (rata-rata harga
                         beli barang masuk s/d tanggal tersebut). Saldo awal =
                         posisi tanggal awal pukul 00:00 WIB, saldo akhir =
                         posisi tanggal akhir pukul 23:59 WIB (atau saat ini bila
-                        tanggal akhir belum lewat). Pilih bulan untuk mengisi
-                        tanggal 1 s/d akhir bulan secara otomatis.
+                        tanggal akhir belum lewat).
                     </p>
                     <DataTable
                         loading={!pagination}

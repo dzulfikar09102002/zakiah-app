@@ -61,7 +61,7 @@ class StockValuationReportService
 
     /**
      * Periode laporan dalam WIB: [awal hari start_at, awal hari setelah end_at).
-     * Prioritas: start_at + end_at (Y-m-d), lalu month (Y-m), default bulan berjalan.
+     * Dari start_at + end_at (Y-m-d); default bulan berjalan.
      *
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
@@ -78,10 +78,7 @@ class StockValuationReportService
             return [$startAt, $endAt->addDay()];
         }
 
-        $month = (string) request('month', '');
-        $start = preg_match('/^\d{4}-\d{2}$/', $month)
-            ? CarbonImmutable::createFromFormat('!Y-m', $month, self::REPORT_TIMEZONE)->startOfMonth()
-            : CarbonImmutable::now(self::REPORT_TIMEZONE)->startOfMonth();
+        $start = CarbonImmutable::now(self::REPORT_TIMEZONE)->startOfMonth();
 
         return [$start, $start->addMonth()];
     }
@@ -99,11 +96,6 @@ class StockValuationReportService
             'start_at' => $start->format('Y-m-d'),
             'end_at' => $end->subDay()->format('Y-m-d'),
         ];
-    }
-
-    public function isPerLocation(): bool
-    {
-        return request('mode') === 'location';
     }
 
     private function parseDate(mixed $value): ?CarbonImmutable
@@ -176,7 +168,6 @@ class StockValuationReportService
             'product_sku' => $row->product_sku,
             'category_name' => $row->category_name,
             'product_unit_name' => $row->product_unit_name,
-            'location_name' => isset($row->location_name) ? Str::title(Str::lower($row->location_name)) : null,
             'opening_qty' => $openingQty,
             'opening_hpp' => $openingHpp,
             'opening_value' => $openingQty * $openingHpp,
@@ -193,7 +184,6 @@ class StockValuationReportService
         $entityId = auth()->user()?->entity?->id;
         $locationIds = $this->locationIds();
         [$startAt, $endAt] = $this->storageRange();
-        $perLocation = $this->isPerLocation();
 
         // Movement sejak awal bulan, dipecah: di dalam bulan vs setelah bulan.
         $movements = DB::table('product_stock_movements')
@@ -235,7 +225,7 @@ class StockValuationReportService
         $qtyOut = 'SUM(COALESCE(m.qty_out, 0))';
         $closingQty = 'SUM(pls.stock - COALESCE(m.net_after_end, 0))';
 
-        $query = DB::query()
+        return DB::query()
             ->fromSub($stocks, 'pls')
             ->join('products as p', 'p.id', '=', 'pls.product_id')
             ->join('product_units as pu', 'pu.id', '=', 'pls.product_unit_id')
@@ -281,15 +271,6 @@ class StockValuationReportService
             ->havingRaw("{$openingQty} <> 0 OR {$qtyIn} <> 0 OR {$qtyOut} <> 0 OR {$closingQty} <> 0")
             ->orderBy('p.name')
             ->orderBy('pu.name');
-
-        if ($perLocation) {
-            $query->join('locations as l', 'l.id', '=', 'pls.location_id')
-                ->addSelect('l.name as location_name')
-                ->groupBy('l.id', 'l.name')
-                ->orderBy('l.name');
-        }
-
-        return $query;
     }
 
     /**

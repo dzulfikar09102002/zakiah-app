@@ -15,7 +15,6 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
 {
     public function __construct(
         protected Collection $rows,
-        protected bool $perLocation,
     ) {}
 
     public function collection(): Collection
@@ -32,7 +31,6 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
             'Produk',
             'SKU',
             'Kategori',
-            ...($this->perLocation ? ['Lokasi'] : []),
             'Satuan',
             'Saldo Awal',
             'HPP Awal',
@@ -55,7 +53,6 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
             $row['product_name'],
             (string) $row['product_sku'],
             $row['category_name'] ?? '-',
-            ...($this->perLocation ? [$row['location_name']] : []),
             $row['product_unit_name'],
             $row['opening_qty'],
             $row['opening_hpp'],
@@ -73,11 +70,10 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
      */
     public function columnFormats(): array
     {
-        $offset = $this->perLocation ? 1 : 0;
         $formats = ['B' => NumberFormat::FORMAT_TEXT];
 
-        // Kolom angka mulai dari "Saldo Awal".
-        foreach (range(6 + $offset, 13 + $offset) as $index) {
+        // Kolom angka: "Saldo Awal" (E) s/d "Nilai Akhir" (M).
+        foreach (range(5, 13) as $index) {
             $formats[Coordinate::stringFromColumnIndex($index)] = '#,##0';
         }
 

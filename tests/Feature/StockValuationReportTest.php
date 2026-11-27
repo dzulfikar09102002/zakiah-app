@@ -126,7 +126,7 @@ function valuationRows(array $params): Collection
 }
 
 it('hitung saldo awal, masuk, keluar, dan saldo akhir mundur dari stok sekarang', function () {
-    $kemeja = valuationRows(['month' => '2026-09'])->firstWhere('product_sku', 'K-100');
+    $kemeja = valuationRows(['start_at' => '2026-09-01', 'end_at' => '2026-09-30'])->firstWhere('product_sku', 'K-100');
 
     // Tulangan: stok 14, sejak 1 Sep WIB: −2 +10 −3 = +5 → awal 9; setelah Sep: −3 → akhir 17.
     // Mojosari: 4 tanpa movement. Gabungan: awal 13, akhir 21.
@@ -143,8 +143,8 @@ it('hitung saldo awal, masuk, keluar, dan saldo akhir mundur dari stok sekarang'
 });
 
 it('saldo akhir bulan sama dengan saldo awal bulan berikutnya', function () {
-    $september = valuationRows(['month' => '2026-09'])->firstWhere('product_sku', 'K-100');
-    $oktober = valuationRows(['month' => '2026-10'])->firstWhere('product_sku', 'K-100');
+    $september = valuationRows(['start_at' => '2026-09-01', 'end_at' => '2026-09-30'])->firstWhere('product_sku', 'K-100');
+    $oktober = valuationRows(['start_at' => '2026-10-01', 'end_at' => '2026-10-31'])->firstWhere('product_sku', 'K-100');
 
     expect($oktober['opening_qty'])->toBe($september['closing_qty'])
         ->and($oktober['opening_value'])->toBe($september['closing_value'])
@@ -152,22 +152,15 @@ it('saldo akhir bulan sama dengan saldo awal bulan berikutnya', function () {
 });
 
 it('memakai HPP produk bila belum ada catatan pembelian dan melewati baris kosong', function () {
-    $rows = valuationRows(['month' => '2026-09']);
+    $rows = valuationRows(['start_at' => '2026-09-01', 'end_at' => '2026-09-30']);
     $rok = $rows->firstWhere('product_sku', 'R-200');
 
     expect($rok)->toMatchArray(['opening_qty' => 6, 'closing_qty' => 6, 'opening_hpp' => 700, 'closing_value' => 4200])
         ->and($rows->pluck('product_sku')->all())->not->toContain('X-300');
 });
 
-it('memecah per toko dan menghormati filter lokasi', function () {
-    $perToko = valuationRows(['month' => '2026-09', 'mode' => 'location'])
-        ->where('product_sku', 'K-100')
-        ->keyBy('location_name');
-
-    expect($perToko['Tulangan'])->toMatchArray(['opening_qty' => 9, 'qty_out' => 2, 'closing_qty' => 17])
-        ->and($perToko['Mojosari'])->toMatchArray(['opening_qty' => 4, 'closing_qty' => 4]);
-
-    $hanyaMojosari = valuationRows(['month' => '2026-09', 'select_all_location' => '0', 'locs' => [3]])
+it('menghormati filter lokasi', function () {
+    $hanyaMojosari = valuationRows(['start_at' => '2026-09-01', 'end_at' => '2026-09-30', 'select_all_location' => '0', 'locs' => [3]])
         ->firstWhere('product_sku', 'K-100');
 
     expect($hanyaMojosari)->toMatchArray(['opening_qty' => 4, 'closing_qty' => 4]);
@@ -180,18 +173,18 @@ it('menampilkan halaman laporan nilai stok', function () {
             ->component('reports/stocks/valuations/index')
             ->where('start_at', '2026-09-01')
             ->where('end_at', '2026-09-30')
-            ->where('mode', 'combined')
+            ->missing('mode')
             ->has('locationOptions', 2));
 });
 
 it('mengunduh export excel', function () {
-    $this->get(route('report-stock-valuation.export', ['month' => '2026-09']))
+    $this->get(route('report-stock-valuation.export', ['start_at' => '2026-09-01', 'end_at' => '2026-09-30']))
         ->assertOk()
         ->assertDownload('Nilai-Stok-Toko-A-2026-09-01_2026-09-30.xlsx');
 });
 
 it('mencetak pdf', function () {
-    $this->get(route('report-stock-valuation.pdf', ['month' => '2026-09', 'mode' => 'location', 'raw' => 1]))
+    $this->get(route('report-stock-valuation.pdf', ['start_at' => '2026-09-01', 'end_at' => '2026-09-30', 'raw' => 1]))
         ->assertOk()
         ->assertHeader('Content-Type', 'application/pdf');
 });
@@ -215,9 +208,10 @@ it('menerima rentang tanggal bebas dengan batas hari WIB', function () {
     expect($sampai15)->toMatchArray(['opening_qty' => 13, 'qty_in' => 10, 'closing_qty' => 21, 'closing_hpp' => 1500]);
 });
 
-it('rentang tanggal lebih diutamakan daripada bulan', function () {
-    request()->replace(['month' => '2026-10', 'start_at' => '2026-09-01', 'end_at' => '2026-09-30']);
+it('default periode adalah bulan berjalan', function () {
+    $this->travelTo(Carbon\Carbon::parse('2026-11-27 10:00', 'Asia/Jakarta'));
+    request()->replace([]);
 
     expect((new StockValuationReportService)->periodDates())
-        ->toBe(['start_at' => '2026-09-01', 'end_at' => '2026-09-30']);
+        ->toBe(['start_at' => '2026-11-01', 'end_at' => '2026-11-30']);
 });
