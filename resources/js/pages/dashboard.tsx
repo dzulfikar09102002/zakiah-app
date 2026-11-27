@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { format } from 'date-fns';
 import { Search } from 'lucide-react';
 import type { DateRange } from 'node_modules/react-day-picker/dist/esm/types/shared';
@@ -17,6 +17,12 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useIsMobile } from '@/hooks/use-mobile';
 import AppLayout from '@/layouts/app-layout';
+import {
+    configureDashboardLive,
+    dashboardLiveInterval,
+    subscribeDashboardLive,
+} from '@/lib/dashboard-live';
+import type { DashboardLiveConfig } from '@/lib/dashboard-live';
 import type { ProfitPotential, Top5Data } from '@/lib/model';
 import type { BreadcrumbItem, Option } from '@/types';
 
@@ -373,7 +379,9 @@ function DashboardContent() {
     }, [startYear, endYear]);
 
     useEffect(() => {
-        let interval: ReturnType<typeof setInterval> | null = null;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let liveTimer: ReturnType<typeof setTimeout> | null = null;
+        let disposed = false;
 
         const reload = async () => {
             try {
@@ -392,16 +400,38 @@ function DashboardContent() {
             }
         };
 
-        const startPolling = () => {
-            if (interval) return;
-            interval = setInterval(reload, 10000);
+        const stopPolling = () => {
+            if (timer) clearTimeout(timer);
+            timer = null;
         };
 
-        const stopPolling = () => {
-            if (!interval) return;
-            clearInterval(interval);
-            interval = null;
+        const startPolling = () => {
+            stopPolling();
+            if (disposed) return;
+            timer = setTimeout(
+                async () => {
+                    await reload();
+                    startPolling();
+                },
+                dashboardLiveInterval(60_000, 300_000),
+            );
         };
+
+        const onLive = () => {
+            if (document.visibilityState !== 'visible' || !shouldPolling()) {
+                return;
+            }
+            if (liveTimer) clearTimeout(liveTimer);
+            liveTimer = setTimeout(
+                async () => {
+                    await reload();
+                    startPolling();
+                },
+                500 + Math.random() * 1500,
+            );
+        };
+
+        const offLive = subscribeDashboardLive(onLive);
 
         const handleVisibilityChange = () => {
             if (document.visibilityState === 'visible' && shouldPolling()) {
@@ -419,7 +449,10 @@ function DashboardContent() {
         document.addEventListener('visibilitychange', handleVisibilityChange);
 
         return () => {
+            disposed = true;
             stopPolling();
+            if (liveTimer) clearTimeout(liveTimer);
+            offLive();
             document.removeEventListener(
                 'visibilitychange',
                 handleVisibilityChange,
@@ -541,6 +574,10 @@ const breadcrumbs: BreadcrumbItem[] = [
 // Lokasi dimuat sendiri lewat /dashboard/location-options, jadi props halaman tidak dipakai.
 export default function Dashboard() {
     const isMobile = useIsMobile();
+    const { realtime } = usePage<{ realtime?: DashboardLiveConfig }>().props;
+    useEffect(() => {
+        configureDashboardLive(realtime ?? null);
+    }, [realtime]);
     // Dibaca sekali: filter desktop menulis ulang query string via replaceState.
     const [showAnalytics] = useState(
         () =>

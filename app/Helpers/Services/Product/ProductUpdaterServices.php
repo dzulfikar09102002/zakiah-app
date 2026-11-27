@@ -52,7 +52,7 @@ class ProductUpdaterServices extends ProductCreatorServices
     private function updateCostOfGoodsSolds()
     {
         $cogs = ProductStockMovement::where('product_id', $this->product->id)
-            ->whereIn('resource_type', [ProductImportService::class, Product::class])
+            ->whereIn('resource_type', [ProductImportService::class, Product::class, 'ProductImportService', 'Product'])
             ->whereRaw('stock_in > stock_out')
             ->select(DB::raw('SUM(buying_price * stock_in) / SUM(stock_in) AS cogs'))
             ->first();

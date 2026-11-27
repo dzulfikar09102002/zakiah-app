@@ -11,6 +11,10 @@ import {
 } from 'date-fns';
 import QueryString from 'qs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    dashboardLiveInterval,
+    subscribeDashboardLive,
+} from '@/lib/dashboard-live';
 import type { ProfitPotential, Top5Data } from '@/lib/model';
 import type { Option } from '@/types';
 
@@ -198,7 +202,8 @@ function fillTrend(
     });
 }
 
-const POLL_INTERVAL = 30_000;
+const POLL_INTERVAL = 60_000;
+const LIVE_RESYNC = 300_000;
 
 export function useHomeDashboard() {
     const [filters, setFilters] = useState<HomeFilters>(loadFilters);
@@ -335,21 +340,38 @@ export function useHomeDashboard() {
             return;
         }
 
-        let interval: ReturnType<typeof setInterval> | null = null;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        let liveTimer: ReturnType<typeof setTimeout> | null = null;
+        let disposed = false;
+
+        const stop = () => {
+            if (timer) clearTimeout(timer);
+            timer = null;
+        };
 
         const start = () => {
-            interval ??= setInterval(
-                () => load(filters, { silent: true }),
-                POLL_INTERVAL,
+            stop();
+            if (disposed) return;
+            timer = setTimeout(
+                async () => {
+                    await load(filters, { silent: true });
+                    start();
+                },
+                dashboardLiveInterval(POLL_INTERVAL, LIVE_RESYNC),
             );
         };
 
-        const stop = () => {
-            if (interval) {
-                clearInterval(interval);
-                interval = null;
-            }
-        };
+        const offLive = subscribeDashboardLive(() => {
+            if (document.visibilityState !== 'visible') return;
+            if (liveTimer) clearTimeout(liveTimer);
+            liveTimer = setTimeout(
+                async () => {
+                    await load(filters, { silent: true });
+                    start();
+                },
+                500 + Math.random() * 1500,
+            );
+        });
 
         const onVisibility = () => {
             if (document.visibilityState === 'visible') {
@@ -367,7 +389,10 @@ export function useHomeDashboard() {
         document.addEventListener('visibilitychange', onVisibility);
 
         return () => {
+            disposed = true;
             stop();
+            if (liveTimer) clearTimeout(liveTimer);
+            offLive();
             document.removeEventListener('visibilitychange', onVisibility);
         };
     }, [filters, load]);

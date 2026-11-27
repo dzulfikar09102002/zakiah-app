@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\DB;
 
 class ProductCogsCalculator
 {
+    public const RESOURCE_TYPES = [ProductImportService::class, Product::class, 'ProductImportService', 'Product'];
+
     protected ProductStockMovement $productStockMovement;
 
     public function __construct(ProductStockMovement $productStockMovement)
@@ -23,7 +25,7 @@ class ProductCogsCalculator
         }
 
         $cogs = ProductStockMovement::where('product_id', $this->productStockMovement->product_id)
-            ->whereIn('resource_type', [ProductImportService::class, Product::class])
+            ->whereIn('resource_type', self::RESOURCE_TYPES)
             ->whereRaw('stock_in > stock_out')
             ->select(DB::raw('SUM(buying_price * stock_in) / SUM(stock_in) AS cogs'))
             ->first();

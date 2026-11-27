@@ -49,10 +49,12 @@ class SsoTicketService
      */
     public function newZakicaStrukUrl(User $user, string $kind, int $id, ?int $locationId = null): string
     {
-        $path = "/api/struk/{$kind}/{$id}?".http_build_query(array_filter([
-            'location' => $locationId,
-            'print' => 1,
-        ]));
+        $token = NewZakicaUrlToken::encode(
+            $kind === 'rekapan' ? NewZakicaUrlToken::TAKING : NewZakicaUrlToken::SALE,
+            (int) $user->entity?->id,
+            $id,
+        );
+        $path = "/api/struk/{$kind}/{$token}?print=1";
 
         return $this->newZakicaSignInUrl($user, $path);
     }

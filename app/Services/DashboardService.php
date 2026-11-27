@@ -512,12 +512,10 @@ class DashboardService
         $query->whereIn('location_id', $locationIds);
         $query->where('status', 'ok');
 
-        $year = request('monthly_year', now()->year);
+        $year = (int) request('monthly_year', now()->year);
 
-        $query->whereRaw(
-            "DATE_FORMAT(local_sales_at, '%Y') = ?",
-            [$year]
-        );
+        $query->where('local_sales_at', '>=', Carbon::create($year, 1, 1)->startOfDay());
+        $query->where('local_sales_at', '<', Carbon::create($year + 1, 1, 1)->startOfDay());
 
         $selectAll = request('select_all_location') == 'true';
 
@@ -590,13 +588,11 @@ class DashboardService
             $query->whereIn('location_id', $locs);
         }
 
-        $startYear = request('start_year', now()->year - 1);
-        $endYear = request('end_year', now()->year);
+        $startYear = (int) request('start_year', now()->year - 1);
+        $endYear = (int) request('end_year', now()->year);
 
-        $query->whereBetween(
-            DB::raw('YEAR(local_sales_at)'),
-            [$startYear, $endYear]
-        );
+        $query->where('local_sales_at', '>=', Carbon::create($startYear, 1, 1)->startOfDay());
+        $query->where('local_sales_at', '<', Carbon::create($endYear + 1, 1, 1)->startOfDay());
 
         $raw = $query
             ->selectRaw('YEAR(local_sales_at) as year')

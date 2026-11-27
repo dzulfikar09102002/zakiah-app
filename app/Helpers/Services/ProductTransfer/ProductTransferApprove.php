@@ -3,6 +3,7 @@
 namespace App\Helpers\Services\ProductTransfer;
 
 use App\Enums\StatusEnum;
+use App\Helpers\Services\ProductStockMovement\BulkStockMovementWriter;
 use App\Models\Employee;
 use App\Models\Location;
 use App\Models\ProductStockMovement;
@@ -39,10 +40,31 @@ class ProductTransferApprove
         $this->productTransferService->status = StatusEnum::Approved;
         $this->productTransferService->save();
 
+        $movements = [];
         foreach ($this->productTransferService->productTransferServiceDetails()->get() as $productTransferServiceDetail)
         {
-            $this->createInStock($this->productTransferService->to_location_id, $productTransferServiceDetail);
+            $movements[] = $this->inStockMovement($this->productTransferService->to_location_id, $productTransferServiceDetail);
         }
+        BulkStockMovementWriter::write($movements);
+    }
+
+    private function inStockMovement(int $toLocationId, ProductTransferServiceDetail $productTransferServiceDetail): array
+    {
+        return [
+            'product_id' => $productTransferServiceDetail->product_id,
+            'location_id' => $toLocationId,
+            'product_unit_id' => $productTransferServiceDetail->product_unit_id,
+            'original_product_unit_id' => $productTransferServiceDetail->original_product_unit_id,
+            'resource_id' => $productTransferServiceDetail->id,
+            'resource_type' => $productTransferServiceDetail::class,
+            'original_stock_out' => 0,
+            'original_stock_in' => $productTransferServiceDetail->quantity,
+            'original_buying_price' => $productTransferServiceDetail->buying_price,
+            'conversion_stock' => 1,
+            'stock_in' => $productTransferServiceDetail->quantity * 1,
+            'stock_out' => 0,
+            'buying_price' => $productTransferServiceDetail->buying_price * 1,
+        ];
     }
 
     private function createInStock(int $toLocationId, ProductTransferServiceDetail $productTransferServiceDetail)

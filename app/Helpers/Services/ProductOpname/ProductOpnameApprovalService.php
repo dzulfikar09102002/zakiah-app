@@ -2,6 +2,7 @@
 
 namespace App\Helpers\Services\ProductOpname;
 
+use App\Helpers\Services\ProductStockMovement\BulkStockMovementWriter;
 use App\Models\ProductLocationStock;
 use App\Models\ProductOpnameService;
 use App\Models\ProductOpnameServiceDetail;
@@ -31,9 +32,14 @@ class ProductOpnameApprovalService
         // start transcation
         DB::beginTransaction();
         try {
+            $movements = [];
             foreach ($this->productOpnameService->productOpnameServiceDetails()->get() as $detail) {
-                $this->createStockMovement($detail);
+                $movement = $this->stockMovement($detail);
+                if ($movement !== null) {
+                    $movements[] = $movement;
+                }
             }
+            BulkStockMovementWriter::write($movements);
 
             DB::commit();
         } catch (Exception $e) {
@@ -41,6 +47,39 @@ class ProductOpnameApprovalService
 
             throw $e;
         }
+    }
+
+    private function stockMovement(ProductOpnameServiceDetail $detail): ?array
+    {
+        if ($detail->difference_stock == 0) {
+            return null;
+        }
+
+        $productLocationStock = ProductLocationStock::where([
+            'location_id' => $detail->location_id,
+            'product_id' => $detail->product_id,
+            'product_unit_id' => $detail->product_unit_id,
+        ])->first();
+
+        $stockIn = $detail->difference_stock > 0 ? $detail->difference_stock : 0;
+        $stockOut = $detail->difference_stock < 0 ? abs($detail->difference_stock) : 0;
+        $buyingPrice = $productLocationStock?->last_buy_price ?? 0;
+
+        return [
+            'product_id' => $detail->product_id,
+            'location_id' => $detail->location_id,
+            'product_unit_id' => $detail->product_unit_id,
+            'original_product_unit_id' => $detail->product_unit_id,
+            'resource_id' => $detail->id,
+            'resource_type' => $detail::class,
+            'original_stock_in' => $stockIn,
+            'original_stock_out' => $stockOut,
+            'original_buying_price' => $buyingPrice,
+            'conversion_stock' => 1,
+            'stock_in' => $stockIn * 1,
+            'stock_out' => $stockOut * 1,
+            'buying_price' => $buyingPrice * 1,
+        ];
     }
 
     public function createStockMovement(ProductOpnameServiceDetail $detail)

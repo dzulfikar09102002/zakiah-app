@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\DashboardRealtimeService;
 use App\Services\DashboardService;
 use Inertia\Inertia;
 
@@ -12,9 +13,11 @@ class DashboardController extends Controller
     ) {}
 
 
-    public function index()
+    public function index(DashboardRealtimeService $realtime)
     {
-        return Inertia::render('dashboard');
+        return Inertia::render('dashboard', [
+            'realtime' => $realtime->config(),
+        ]);
     }
 
 
