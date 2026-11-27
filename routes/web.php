@@ -41,6 +41,7 @@ use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StockCardReportController;
 use App\Http\Controllers\StockMovementReportController;
 use App\Http\Controllers\StockRemainingController;
+use App\Http\Controllers\StockValuationReportController;
 use App\Http\Controllers\TaxController;
 use App\Http\Controllers\TopCustomerReportController;
 use App\Http\Controllers\UserAccountController;
@@ -202,6 +203,13 @@ Route::middleware(['auth', 'verified', EnsureMenuAccess::class])->group(function
         ->name('reports.assets-by-category.index');
     Route::get('assets-by-category/pdf', [AssetCategoryController::class, 'pdf'])
         ->name('reports.assets-by-category.pdf');
+
+    Route::get('report-stock-valuation', [StockValuationReportController::class, 'index'])
+        ->name('report-stock-valuation.index');
+    Route::get('report-stock-valuation/pdf', [StockValuationReportController::class, 'pdf'])
+        ->name('report-stock-valuation.pdf');
+    Route::get('report-stock-valuation/export', [StockValuationReportController::class, 'export'])
+        ->name('report-stock-valuation.export');
 
     Route::get('product-categories/deleted', [ProductCategoryController::class, 'deleted'])
         ->name('product-categories.deleted');

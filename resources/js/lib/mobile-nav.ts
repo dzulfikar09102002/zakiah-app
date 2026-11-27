@@ -63,6 +63,7 @@ import reportEmployeeSummary from '@/routes/report-employee-summary';
 import reportSales from '@/routes/report-sales';
 import reportStockCard from '@/routes/report-stock-card';
 import reportStockMovement from '@/routes/report-stock-movement';
+import reportStockValuation from '@/routes/report-stock-valuation';
 import reportTopCustomers from '@/routes/report-top-customers';
 import assetsByCategory from '@/routes/reports/assets-by-category';
 import roles from '@/routes/roles';
@@ -113,6 +114,7 @@ const iconByHref: Record<string, LucideIcon> = {
     [reportStockMovement.index().url]: ArrowLeftRight,
     [stockRemaining.chooseLocation().url]: PackageSearch,
     [assetsByCategory.index().url]: Gem,
+    [reportStockValuation.index().url]: Wallet,
     [reportEmployeeSummary.index().url]: TrendingUp,
     [reportEmployeeDetail.index().url]: FileBarChart,
     [reportTopCustomers.index().url]: Crown,

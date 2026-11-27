@@ -38,6 +38,7 @@ import reportEmployeeSummary from '@/routes/report-employee-summary';
 import reportSales from '@/routes/report-sales';
 import reportStockCard from '@/routes/report-stock-card';
 import reportStockMovement from '@/routes/report-stock-movement';
+import reportStockValuation from '@/routes/report-stock-valuation';
 import reportTopCustomers from '@/routes/report-top-customers';
 import assetsByCategory from '@/routes/reports/assets-by-category';
 import roles from '@/routes/roles';
@@ -96,6 +97,10 @@ export const mainNavItems: NavItem[] = [
                     {
                         title: 'Nilai Aset',
                         href: assetsByCategory.index().url,
+                    },
+                    {
+                        title: 'Nilai Stok Bulanan',
+                        href: reportStockValuation.index().url,
                     },
                 ],
             },
