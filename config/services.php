@@ -40,6 +40,7 @@ return [
         'url' => env('NEWZAKICA_URL'),
         'realtime_key' => env('NEWZAKICA_REALTIME_KEY'),
         'url_key' => env('NEWZAKICA_URL_KEY'),
+        'internal_url' => env('NEWZAKICA_INTERNAL_URL'),
     ],
 
 ];

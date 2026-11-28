@@ -29,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/app-layout';
+import type { OpnameLiveConfig } from '@/lib/opname-live';
 import { capitalize } from '@/lib/utils';
 import productOpnameSessions from '@/routes/product-opname-sessions';
 
@@ -36,9 +37,15 @@ type Props = {
     session: OpnameSession;
     viewer: Viewer;
     review: ReviewData | null;
+    realtime?: OpnameLiveConfig;
 };
 
-export default function Show({ session, viewer, review }: Props) {
+export default function Show({
+    session,
+    viewer,
+    review,
+    realtime = null,
+}: Props) {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [confirmCancel, setConfirmCancel] = useState(false);
     const title = 'Sesi SO';
@@ -210,7 +217,11 @@ export default function Show({ session, viewer, review }: Props) {
                 )}
 
                 {session.status === 'started' && (
-                    <ScanPanel session={session} viewer={viewer} />
+                    <ScanPanel
+                        session={session}
+                        viewer={viewer}
+                        realtime={realtime}
+                    />
                 )}
 
                 {session.status === 'review' && !viewer.is_pic && (

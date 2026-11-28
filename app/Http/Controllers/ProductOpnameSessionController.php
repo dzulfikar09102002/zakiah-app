@@ -14,6 +14,7 @@ use App\Http\Requests\UnlockProductOpnameReviewRequest;
 use App\Models\ProductOpnameSession;
 use App\Models\ProductOpnameSessionScan;
 use App\Services\DocumentSignatureService;
+use App\Services\OpnameRealtimeService;
 use App\Services\ProductOpnameReportService;
 use App\Services\ProductOpnameReviewService;
 use App\Services\ProductOpnameScanService;
@@ -31,6 +32,7 @@ class ProductOpnameSessionController extends Controller
         protected ProductOpnameSessionService $sessions,
         protected ProductOpnameScanService $scans,
         protected ProductOpnameReviewService $reviews,
+        protected OpnameRealtimeService $realtime,
     ) {}
 
     public function index(): Response
@@ -76,6 +78,7 @@ class ProductOpnameSessionController extends Controller
 
         return Inertia::render('stock-opname-sessions/show', [
             'session' => $session,
+            'realtime' => $status === OpnameSessionStatus::Started ? $this->realtime->config($session) : null,
             'viewer' => [
                 'employee_id' => $request->user()?->employee?->id,
                 'is_pic' => $isPic,
@@ -112,6 +115,7 @@ class ProductOpnameSessionController extends Controller
         $this->ensureCanManageSchedule($session);
 
         $this->sessions->update($session, $request->validated());
+        $this->realtime->statusChanged($id);
 
         return to_route('product-opname-sessions.show', $id)->with('success', 'Sesi SO diperbarui');
     }
@@ -122,6 +126,7 @@ class ProductOpnameSessionController extends Controller
         $this->ensureCanManageSchedule($session);
 
         $this->sessions->destroy($session);
+        $this->realtime->statusChanged($id);
 
         return to_route('product-opname-sessions.index')->with('success', 'Sesi SO dihapus');
     }
@@ -158,6 +163,7 @@ class ProductOpnameSessionController extends Controller
     public function start(int $id): RedirectResponse
     {
         $this->sessions->start($this->picSession($id));
+        $this->realtime->statusChanged($id);
 
         return back()->with('success', 'Sesi SO dimulai');
     }
@@ -165,6 +171,7 @@ class ProductOpnameSessionController extends Controller
     public function closeScan(int $id): RedirectResponse
     {
         $this->sessions->closeScan($this->picSession($id));
+        $this->realtime->statusChanged($id);
 
         return back()->with('success', 'Scan ditutup, silakan review hasil SO');
     }
@@ -172,6 +179,7 @@ class ProductOpnameSessionController extends Controller
     public function reopenScan(int $id): RedirectResponse
     {
         $this->sessions->reopenScan($this->picSession($id));
+        $this->realtime->statusChanged($id);
 
         return back()->with('success', 'Scan dibuka kembali');
     }
@@ -179,6 +187,7 @@ class ProductOpnameSessionController extends Controller
     public function finish(FinishProductOpnameSessionRequest $request, int $id): RedirectResponse
     {
         $this->sessions->finish($this->picSession($id));
+        $this->realtime->statusChanged($id);
 
         return back()->with('success', 'Hasil review disimpan, sesi SO ditutup');
     }
@@ -186,6 +195,7 @@ class ProductOpnameSessionController extends Controller
     public function cancel(int $id): RedirectResponse
     {
         $this->sessions->cancel($this->picSession($id));
+        $this->realtime->statusChanged($id);
 
         return to_route('product-opname-sessions.index')->with('success', 'Sesi SO dibatalkan');
     }
@@ -202,7 +212,10 @@ class ProductOpnameSessionController extends Controller
             'Input produk manual hanya untuk PJ SO.',
         );
 
-        return response()->json($this->scans->record($session, $request->validated()));
+        $result = $this->scans->record($session, $request->validated());
+        $this->realtime->productChanged($session->id, (int) $result['product_id']);
+
+        return response()->json($result);
     }
 
     public function productScans(int $id, int $productId): JsonResponse
@@ -222,6 +235,7 @@ class ProductOpnameSessionController extends Controller
             (int) $request->validated('qty'),
             $this->sessions->isPic($session),
         );
+        $this->realtime->productChanged($session->id, $productId);
 
         return response()->json(['ok' => true]);
     }
@@ -237,6 +251,7 @@ class ProductOpnameSessionController extends Controller
             $request->validated('reason'),
             $this->sessions->isPic($session),
         );
+        $this->realtime->productChanged($session->id, $productId);
 
         return response()->json(['ok' => true]);
     }

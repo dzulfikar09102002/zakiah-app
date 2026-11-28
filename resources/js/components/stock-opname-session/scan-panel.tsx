@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useIsMobile } from '@/hooks/use-mobile';
+import type { OpnameLiveConfig } from '@/lib/opname-live';
 import { scanFeedback, unlockScanAudio } from '@/lib/scan-feedback';
 import productOpnameSessions from '@/routes/product-opname-sessions';
 import { postSessionAction } from './helpers';
@@ -47,13 +48,15 @@ const SCANNER_DOUBLE_TRIGGER_MS = 500;
 type Props = {
     session: OpnameSession;
     viewer: Viewer;
+    realtime?: OpnameLiveConfig;
 };
 
-export default function ScanPanel({ session, viewer }: Props) {
+export default function ScanPanel({ session, viewer, realtime = null }: Props) {
     const isMobile = useIsMobile();
     const { items, employees, loaded, refresh } = useLiveScans(
         session.id,
         session.status,
+        realtime,
     );
     const { pending, enqueue } = useScanQueue(session.id, (outcome) => {
         if (outcome.kind === 'failed') {

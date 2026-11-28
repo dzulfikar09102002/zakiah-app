@@ -50,6 +50,7 @@ export function configureDashboardLive(config: DashboardLiveConfig) {
     connection = new HubConnectionBuilder()
         .withUrl(config.url, {
             accessTokenFactory: () => config.token,
+            withCredentials: false,
             transport:
                 HttpTransportType.WebSockets |
                 HttpTransportType.ServerSentEvents,

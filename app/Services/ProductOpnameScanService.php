@@ -8,6 +8,7 @@ use App\Models\ProductOpnameSession;
 use App\Models\ProductOpnameSessionScan;
 use App\Services\Concerns\HandlesStockDocuments;
 use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -225,11 +226,27 @@ class ProductOpnameScanService
             ->select('product_id')
             ->distinct();
 
-        $items = DB::table('product_opname_session_scans as s')
+        return [
+            'status' => $session->status,
+            'cursor' => (int) DB::table('product_opname_session_scans')->where('session_id', $session->id)->max('id'),
+            'items' => $this->liveItems($session->id, $changed),
+            'employees' => $this->liveEmployees($session->id),
+        ];
+    }
+
+    /**
+     * Total scan per produk untuk layar langsung. $products berisi id produk atau subquery.
+     *
+     * @param  array<int, int>|Builder  $products
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function liveItems(int $sessionId, array|Builder $products): Collection
+    {
+        return DB::table('product_opname_session_scans as s')
             ->join('products as p', 'p.id', '=', 's.product_id')
             ->leftJoin('product_units as u', 'u.id', '=', 'p.product_unit_id')
-            ->where('s.session_id', $session->id)
-            ->whereIn('s.product_id', $changed)
+            ->where('s.session_id', $sessionId)
+            ->whereIn('s.product_id', $products)
             ->groupBy('s.product_id', 'p.name', 'p.barcode', 'p.sku', 'u.name')
             ->selectRaw('s.product_id, p.name, p.barcode, p.sku, u.name as unit_name, SUM(s.qty) as counted, MAX(s.id) as last_id')
             ->orderByDesc('last_id')
@@ -243,10 +260,20 @@ class ProductOpnameScanService
                 'counted' => (int) $row->counted,
                 'last_id' => (int) $row->last_id,
             ]);
+    }
 
-        $employees = DB::table('product_opname_session_scans as s')
+    /**
+     * Hasil kerja per petugas. Tanpa $employeeIds berarti semua petugas sesi ini.
+     *
+     * @param  array<int, int>|null  $employeeIds
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function liveEmployees(int $sessionId, ?array $employeeIds = null): Collection
+    {
+        return DB::table('product_opname_session_scans as s')
             ->join('employees as e', 'e.id', '=', 's.ins_by')
-            ->where('s.session_id', $session->id)
+            ->where('s.session_id', $sessionId)
+            ->when($employeeIds !== null, fn ($query) => $query->whereIn('s.ins_by', $employeeIds))
             // Baris koreksi dan scan yang dibatalkan tidak dihitung sebagai hasil kerja petugas.
             ->where('s.qty', '>', 0)
             ->when(ProductOpnameSessionScan::supportsCorrections(), fn ($query) => $query
@@ -261,13 +288,6 @@ class ProductOpnameScanService
                 'name' => trim($row->first_name.' '.$row->last_name),
                 'qty' => (int) $row->qty,
             ]);
-
-        return [
-            'status' => $session->status,
-            'cursor' => (int) DB::table('product_opname_session_scans')->where('session_id', $session->id)->max('id'),
-            'items' => $items,
-            'employees' => $employees,
-        ];
     }
 
     /**
