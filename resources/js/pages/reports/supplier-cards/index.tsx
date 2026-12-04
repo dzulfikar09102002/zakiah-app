@@ -339,18 +339,10 @@ export default function SupplierCardIndex({
             <Head title={title} />
 
             {/* Hero */}
-            <section className="relative mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-primary via-primary to-primary/80 p-5 text-primary-foreground shadow-lg sm:p-7">
+            <section className="relative mb-6 overflow-hidden rounded-2xl bg-primary p-5 text-primary-foreground shadow-lg sm:p-7">
                 <div
                     aria-hidden
-                    className="pointer-events-none absolute -top-24 -right-16 size-72 rounded-full bg-gold/30 blur-3xl"
-                />
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute -bottom-28 left-1/3 size-72 rounded-full bg-chart-4/25 blur-3xl"
-                />
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 [background-image:radial-gradient(currentColor_1px,transparent_1px)] [background-size:18px_18px] opacity-[0.08]"
+                    className="pointer-events-none absolute inset-0 [background-image:radial-gradient(currentColor_1px,transparent_1px)] [mask-image:linear-gradient(to_left,black,transparent_70%)] [background-size:20px_20px] opacity-[0.07]"
                 />
 
                 <div className="relative">

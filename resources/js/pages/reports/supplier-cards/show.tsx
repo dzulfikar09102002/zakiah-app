@@ -134,14 +134,12 @@ function IdleBadge({
               : 'bg-success/12 text-success';
 
     return (
-        <div className="flex flex-col items-start gap-0.5">
-            <Badge className={cn('border-transparent', tone)}>
-                {days === 0 ? 'Hari ini' : `${number(days)} hari lalu`}
-            </Badge>
-            <span className="text-[11px] text-muted-foreground">
-                {formatDate(date)}
-            </span>
-        </div>
+        <Badge
+            className={cn('border-transparent whitespace-nowrap', tone)}
+            title={formatDate(date)}
+        >
+            {days === 0 ? 'Hari ini' : `${number(days)} hari lalu`}
+        </Badge>
     );
 }
 
@@ -168,7 +166,11 @@ function stockColumns(
         ...locations.map((location) =>
             helper.display({
                 id: `loc_${location.id}`,
-                header: () => right(location.name),
+                header: () =>
+                    right(
+                        location.name,
+                        'ml-auto max-w-[76px] leading-tight whitespace-normal',
+                    ),
                 meta: { label: location.name },
                 cell: (info) => {
                     const qty = info.row.original.locations[location.id] ?? 0;
@@ -417,152 +419,160 @@ function IdentityHero({
         window.location.href = `${supplierCards.showExport(supplier.key).url}${window.location.search}`;
     };
 
+    const contacts = [
+        supplier.phone && {
+            icon: Phone,
+            label: supplier.phone,
+            href: `tel:${supplier.phone.replace(/\s+/g, '')}`,
+        },
+        supplier.email && {
+            icon: Mail,
+            label: supplier.email,
+            href: `mailto:${supplier.email}`,
+        },
+        supplier.address && { icon: MapPin, label: supplier.address },
+    ].filter(Boolean) as {
+        icon: typeof Phone;
+        label: string;
+        href?: string;
+    }[];
+
     return (
         <section className="relative mb-6 overflow-hidden rounded-2xl border bg-card shadow-sm">
-            {/* Pita atas bergradasi */}
+            {/* Garis aksen atas + rona tipis warna tema */}
             <div
+                aria-hidden
                 className={cn(
-                    'relative h-28 overflow-hidden bg-gradient-to-br sm:h-32',
-                    supplier.is_none
-                        ? 'from-warning/80 via-warning/60 to-chart-2/50'
-                        : 'from-primary via-primary/90 to-primary/70',
+                    'absolute inset-x-0 top-0 h-1',
+                    supplier.is_none ? 'bg-warning' : 'bg-primary',
                 )}
-            >
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute -top-20 right-10 size-64 rounded-full bg-gold/35 blur-3xl"
-                />
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:16px_16px] opacity-[0.1]"
-                />
-            </div>
+            />
+            <div
+                aria-hidden
+                className={cn(
+                    'pointer-events-none absolute inset-0 bg-gradient-to-br to-transparent to-60%',
+                    supplier.is_none
+                        ? 'from-warning/10'
+                        : 'from-primary/[0.07]',
+                )}
+            />
 
-            <div className="relative px-5 pb-5 sm:px-7">
-                <div className="-mt-12 flex flex-col gap-4 sm:-mt-14 lg:flex-row lg:items-end lg:justify-between">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
-                        <Monogram
-                            name={supplier.name}
-                            initial={supplier.initial}
-                            seed={supplier.key}
-                            isNone={supplier.is_none}
-                            className="size-24 rounded-2xl bg-card text-2xl shadow-lg ring-4 ring-card sm:size-28 [&>svg]:size-10"
-                        />
-                        <div className="pb-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                                    {supplier.name}
-                                </h1>
-                                {supplier.status && (
-                                    <Badge
-                                        className={cn(
-                                            'border-transparent capitalize',
-                                            supplier.status === 'active'
-                                                ? 'bg-success/12 text-success'
-                                                : 'bg-muted text-muted-foreground',
-                                        )}
-                                    >
-                                        {supplier.status === 'active'
-                                            ? 'Aktif'
-                                            : 'Diarsipkan'}
-                                    </Badge>
-                                )}
-                            </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
-                                {supplier.is_none ? (
-                                    <span>
-                                        Produk yang belum diberi supplier atau
-                                        suppliernya sudah dihapus. Lengkapi di
-                                        menu Produk.
-                                    </span>
-                                ) : (
-                                    <>
-                                        {supplier.code && (
-                                            <span className="font-mono text-xs font-medium text-foreground">
-                                                {supplier.code}
-                                            </span>
-                                        )}
-                                        {supplier.phone && (
-                                            <a
-                                                href={`tel:${supplier.phone.replace(/\s+/g, '')}`}
-                                                className="inline-flex items-center gap-1.5 hover:text-primary"
-                                            >
-                                                <Phone
-                                                    className="size-3.5"
-                                                    aria-hidden
-                                                />
-                                                {supplier.phone}
-                                            </a>
-                                        )}
-                                        {supplier.email && (
-                                            <a
-                                                href={`mailto:${supplier.email}`}
-                                                className="inline-flex items-center gap-1.5 hover:text-primary"
-                                            >
-                                                <Mail
-                                                    className="size-3.5"
-                                                    aria-hidden
-                                                />
-                                                {supplier.email}
-                                            </a>
-                                        )}
-                                        {supplier.address && (
-                                            <span className="inline-flex items-center gap-1.5">
-                                                <MapPin
-                                                    className="size-3.5"
-                                                    aria-hidden
-                                                />
-                                                {supplier.address}
-                                            </span>
-                                        )}
-                                        {!supplier.phone &&
-                                            !supplier.email &&
-                                            !supplier.address && (
-                                                <span className="italic">
-                                                    Kontak belum diisi
-                                                </span>
-                                            )}
-                                    </>
-                                )}
-                            </div>
+            <div className="relative flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex min-w-0 items-center gap-4">
+                    <Monogram
+                        name={supplier.name}
+                        initial={supplier.initial}
+                        seed={supplier.key}
+                        isNone={supplier.is_none}
+                        className="size-16 rounded-2xl text-lg shadow-sm sm:size-[72px] [&>svg]:size-8"
+                    />
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                                {supplier.name}
+                            </h1>
+                            {supplier.code && (
+                                <Badge variant="outline" className="font-mono">
+                                    {supplier.code}
+                                </Badge>
+                            )}
+                            {supplier.status && (
+                                <Badge
+                                    className={cn(
+                                        'border-transparent',
+                                        supplier.status === 'active'
+                                            ? 'bg-success/12 text-success'
+                                            : 'bg-muted text-muted-foreground',
+                                    )}
+                                >
+                                    {supplier.status === 'active'
+                                        ? 'Aktif'
+                                        : 'Diarsipkan'}
+                                </Badge>
+                            )}
                         </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2 pb-1">
-                        <PrintPdfButton
-                            url={supplierCards.showPdf(supplier.key).url}
-                        />
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={handleExport}
-                        >
-                            <FileSpreadsheet /> Excel
-                        </Button>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                            {supplier.is_none ? (
+                                <span>
+                                    Produk yang belum diberi supplier atau
+                                    suppliernya sudah dihapus. Lengkapi di menu
+                                    Produk.
+                                </span>
+                            ) : contacts.length ? (
+                                contacts.map(({ icon: Icon, label, href }) =>
+                                    href ? (
+                                        <a
+                                            key={label}
+                                            href={href}
+                                            className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+                                        >
+                                            <Icon
+                                                className="size-3.5"
+                                                aria-hidden
+                                            />
+                                            {label}
+                                        </a>
+                                    ) : (
+                                        <span
+                                            key={label}
+                                            className="inline-flex items-center gap-1.5"
+                                        >
+                                            <Icon
+                                                className="size-3.5"
+                                                aria-hidden
+                                            />
+                                            {label}
+                                        </span>
+                                    ),
+                                )
+                            ) : (
+                                <span>Kontak supplier belum diisi</span>
+                            )}
+                        </div>
                     </div>
                 </div>
 
-                {summary && (
-                    <div className="mt-5 flex flex-wrap gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-muted-foreground">
-                            <CalendarClock className="size-3.5" aria-hidden />
-                            Terakhir laku:{' '}
-                            <span className="font-medium text-foreground">
-                                {summary.last_sold_at
-                                    ? formatDate(summary.last_sold_at)
-                                    : 'belum ada'}
-                            </span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-muted-foreground">
-                            <Boxes className="size-3.5" aria-hidden />
-                            <span className="font-medium text-foreground">
-                                {number(summary.total_products)}
-                            </span>{' '}
-                            varian berstok
-                        </span>
-                    </div>
-                )}
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    <PrintPdfButton
+                        url={supplierCards.showPdf(supplier.key).url}
+                    />
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleExport}
+                    >
+                        <FileSpreadsheet /> Excel
+                    </Button>
+                </div>
             </div>
+
+            {summary && (
+                <div className="relative flex flex-wrap gap-x-6 gap-y-2 border-t bg-muted/30 px-5 py-3 text-sm sm:px-6">
+                    <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <CalendarClock className="size-4" aria-hidden />
+                        Terakhir laku
+                        <span className="font-medium text-foreground">
+                            {summary.last_sold_at
+                                ? formatDate(summary.last_sold_at)
+                                : 'belum ada'}
+                        </span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <Boxes className="size-4" aria-hidden />
+                        <span className="font-medium text-foreground">
+                            {number(summary.total_products)}
+                        </span>
+                        varian berstok
+                    </span>
+                    <span className="inline-flex items-center gap-2 text-muted-foreground">
+                        <Store className="size-4" aria-hidden />
+                        Periode
+                        <span className="font-medium text-foreground">
+                            {summary.period_label}
+                        </span>
+                    </span>
+                </div>
+            )}
         </section>
     );
 }
@@ -580,10 +590,6 @@ function SummaryBento({
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* Sell-through */}
             <div className="relative flex flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border bg-card p-5 text-center shadow-xs sm:row-span-2">
-                <div
-                    aria-hidden
-                    className="pointer-events-none absolute -top-16 left-1/2 size-48 -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
-                />
                 <SellThroughRing value={summary.sell_through} />
                 <span
                     className={cn(
@@ -594,11 +600,14 @@ function SummaryBento({
                     {tone.label}
                 </span>
                 <p className="text-xs text-muted-foreground">
-                    {number(summary.sold_qty)} terjual dari{' '}
+                    <span className="font-semibold text-foreground">
+                        {number(summary.sold_qty)}
+                    </span>{' '}
+                    dari{' '}
                     {number(
                         summary.sold_qty + Math.max(0, summary.total_stock),
                     )}{' '}
-                    (terjual + sisa stok) · {summary.period_label}
+                    unit (terjual + sisa) laku di periode ini
                 </p>
             </div>
 
@@ -704,13 +713,13 @@ function SalesByLocationCard({ data }: { data: SalesByLocation[] }) {
                                         · {number(row.qty)} pcs
                                     </span>
                                 </div>
-                                <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                                <div className="h-2 overflow-hidden rounded-full bg-muted">
                                     <div
                                         className={cn(
                                             'h-full rounded-full motion-safe:transition-[width] motion-safe:duration-700',
                                             index === 0
-                                                ? 'bg-gradient-to-r from-primary to-chart-4'
-                                                : 'bg-primary/70',
+                                                ? 'bg-primary'
+                                                : 'bg-primary/55',
                                         )}
                                         style={{
                                             width: `${(row.revenue / max) * 100}%`,
@@ -860,8 +869,12 @@ export default function SupplierCardShow({
 
             <Card id="supplier-card-tabs" className="scroll-mt-20 gap-0 py-0">
                 <div className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center lg:justify-between">
-                    <Tabs value={tab} onValueChange={changeTab}>
-                        <TabsList>
+                    <Tabs
+                        value={tab}
+                        onValueChange={changeTab}
+                        className="min-w-0"
+                    >
+                        <TabsList className="w-full sm:w-fit [&_svg]:hidden sm:[&_svg]:block">
                             <TabsTrigger
                                 value="stock"
                                 className="cursor-pointer"

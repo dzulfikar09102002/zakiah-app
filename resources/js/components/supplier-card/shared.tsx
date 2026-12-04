@@ -269,7 +269,7 @@ export function SellThroughRing({
                     r={radius}
                     fill="none"
                     strokeWidth="10"
-                    className="stroke-muted"
+                    className="stroke-primary/10"
                 />
                 <circle
                     cx="60"
