@@ -41,12 +41,13 @@ class StockValuationReportController extends Controller
                 ReportPdfService::column('qty_out', 'Keluar', 'number', true),
                 ReportPdfService::column('closing_qty', 'Saldo Akhir', 'number', true),
                 ReportPdfService::column('closing_value', 'Nilai Akhir', 'currency', true),
+                ReportPdfService::column('closing_sell_value', 'Nilai Jual Akhir', 'currency', true),
             ],
             $this->service->rows()->take(ReportPdfService::MAX_ROWS + 1),
             [
                 'Periode' => $this->service->periodLabel(),
                 'Lokasi' => $pdf->locationsLabel(),
-                'Harga' => 'HPP per tanggal',
+                'Harga' => 'HPP & harga jual produk saat ini',
             ],
             function (): array {
                 $summary = $this->service->getSummary();
@@ -54,7 +55,7 @@ class StockValuationReportController extends Controller
                 return [
                     'Nilai Saldo Awal' => 'Rp '.number_format($summary['opening_value'], 0, ',', '.'),
                     'Nilai Saldo Akhir' => 'Rp '.number_format($summary['closing_value'], 0, ',', '.'),
-                    'Qty Awal' => number_format($summary['opening_qty'], 0, ',', '.'),
+                    'Est. Nilai Jual' => 'Rp '.number_format($summary['closing_sell_value'], 0, ',', '.'),
                     'Qty Akhir' => number_format($summary['closing_qty'], 0, ',', '.'),
                 ];
             },

@@ -42,6 +42,7 @@ use App\Http\Controllers\StockCardReportController;
 use App\Http\Controllers\StockMovementReportController;
 use App\Http\Controllers\StockRemainingController;
 use App\Http\Controllers\StockValuationReportController;
+use App\Http\Controllers\SupplierCardController;
 use App\Http\Controllers\TaxController;
 use App\Http\Controllers\TopCustomerReportController;
 use App\Http\Controllers\UserAccountController;
@@ -210,6 +211,22 @@ Route::middleware(['auth', 'verified', EnsureMenuAccess::class])->group(function
         ->name('report-stock-valuation.pdf');
     Route::get('report-stock-valuation/export', [StockValuationReportController::class, 'export'])
         ->name('report-stock-valuation.export');
+
+    Route::get('supplier-cards', [SupplierCardController::class, 'index'])
+        ->name('supplier-cards.index');
+    Route::get('supplier-cards/pdf', [SupplierCardController::class, 'pdf'])
+        ->name('supplier-cards.pdf');
+    Route::get('supplier-cards/export', [SupplierCardController::class, 'export'])
+        ->name('supplier-cards.export');
+    Route::get('supplier-cards/{supplier}', [SupplierCardController::class, 'show'])
+        ->where('supplier', '[0-9]+|none')
+        ->name('supplier-cards.show');
+    Route::get('supplier-cards/{supplier}/pdf', [SupplierCardController::class, 'showPdf'])
+        ->where('supplier', '[0-9]+|none')
+        ->name('supplier-cards.show-pdf');
+    Route::get('supplier-cards/{supplier}/export', [SupplierCardController::class, 'showExport'])
+        ->where('supplier', '[0-9]+|none')
+        ->name('supplier-cards.show-export');
 
     Route::get('product-categories/deleted', [ProductCategoryController::class, 'deleted'])
         ->name('product-categories.deleted');

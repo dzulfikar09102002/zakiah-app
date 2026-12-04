@@ -177,6 +177,19 @@ class ReportPdfDocument extends FPDF
     }
 
     /**
+     * Judul bagian tabel tambahan (rata kiri, di bawah tabel sebelumnya).
+     */
+    public function drawSectionTitle(string $title): void
+    {
+        $this->Ln(5);
+        $this->SetFont('Helvetica', 'B', 9.5);
+        $this->SetTextColor(...$this->palette['primary']);
+        $this->Cell(0, 6, $this->encode(mb_strtoupper($title)), 0, 1, 'L');
+        $this->SetTextColor(...$this->palette['text']);
+        $this->Ln(1);
+    }
+
+    /**
      * @param  array<string, string>  $filters
      */
     public function drawFilters(array $filters): void

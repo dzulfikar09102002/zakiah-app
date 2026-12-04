@@ -4,6 +4,7 @@ namespace App\Services\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 
 /**
  * Paginasi untuk query agregat (GROUP BY) yang hasil grupnya sedikit.
@@ -22,9 +23,20 @@ trait PaginatesAggregatedRows
      */
     protected function paginateAggregated(Builder $query, ?callable $transform = null, bool $asModels = false): LengthAwarePaginator
     {
+        $rows = $asModels ? $query->get() : $query->toBase()->get();
+
+        return $this->paginateRows($rows, $transform);
+    }
+
+    /**
+     * Potong koleksi yang sudah diagregasi menjadi satu halaman.
+     *
+     * @param  callable|null  $transform  Ubah tiap baris di halaman ini (null = apa adanya).
+     */
+    protected function paginateRows(Collection $rows, ?callable $transform = null): LengthAwarePaginator
+    {
         $perPage = (int) request('per_page', 10);
         $page = LengthAwarePaginator::resolveCurrentPage();
-        $rows = $asModels ? $query->get() : $query->toBase()->get();
         $items = $rows->forPage($page, $perPage)->values();
 
         return new LengthAwarePaginator(

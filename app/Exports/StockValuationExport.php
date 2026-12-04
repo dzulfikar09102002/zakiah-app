@@ -32,14 +32,15 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
             'SKU',
             'Kategori',
             'Satuan',
+            'HPP',
             'Saldo Awal',
-            'HPP Awal',
             'Nilai Awal',
             'Masuk',
             'Keluar',
             'Saldo Akhir',
-            'HPP Akhir',
             'Nilai Akhir',
+            'Harga Jual',
+            'Nilai Jual Akhir',
         ];
     }
 
@@ -54,14 +55,15 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
             (string) $row['product_sku'],
             $row['category_name'] ?? '-',
             $row['product_unit_name'],
+            $row['hpp'],
             $row['opening_qty'],
-            $row['opening_hpp'],
             $row['opening_value'],
             $row['qty_in'],
             $row['qty_out'],
             $row['closing_qty'],
-            $row['closing_hpp'],
             $row['closing_value'],
+            $row['sell_price'],
+            $row['closing_sell_value'],
         ];
     }
 
@@ -72,7 +74,7 @@ class StockValuationExport implements FromCollection, ShouldAutoSize, WithColumn
     {
         $formats = ['B' => NumberFormat::FORMAT_TEXT];
 
-        // Kolom angka: "Saldo Awal" (E) s/d "Nilai Akhir" (M).
+        // Kolom angka: "HPP" (E) s/d "Nilai Jual Akhir" (M).
         foreach (range(5, 13) as $index) {
             $formats[Coordinate::stringFromColumnIndex($index)] = '#,##0';
         }

@@ -8,10 +8,10 @@ import {
 } from '@tanstack/react-table';
 import { parseISO } from 'date-fns';
 import {
-    ArrowDownToLine,
-    ArrowUpFromLine,
+    ArrowLeftRight,
     FileSpreadsheet,
     Search,
+    TrendingUp,
     Wallet,
     WalletCards,
 } from 'lucide-react';
@@ -44,14 +44,15 @@ type StockValuationData = {
     product_sku: string;
     category_name: string | null;
     product_unit_name: string;
+    hpp: number;
     opening_qty: number;
-    opening_hpp: number;
     opening_value: number;
     qty_in: number;
     qty_out: number;
     closing_qty: number;
-    closing_hpp: number;
     closing_value: number;
+    sell_price: number;
+    closing_sell_value: number;
 };
 
 type Summary = {
@@ -63,6 +64,7 @@ type Summary = {
     qty_out: number;
     closing_qty: number;
     closing_value: number;
+    closing_sell_value: number;
 };
 
 type Option = {
@@ -106,13 +108,13 @@ const columns = [
         cell: (info) => info.getValue() ?? '-',
     }),
     columnHelper.accessor('product_unit_name', { header: 'Satuan' }),
+    columnHelper.accessor('hpp', {
+        header: 'HPP',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
     columnHelper.accessor('opening_qty', {
         header: 'Saldo Awal',
         cell: (info) => qtyCell(info.getValue()),
-    }),
-    columnHelper.accessor('opening_hpp', {
-        header: 'HPP Awal',
-        cell: (info) => toRupiah(info.getValue()),
     }),
     columnHelper.accessor('opening_value', {
         header: 'Nilai Awal',
@@ -130,25 +132,31 @@ const columns = [
         header: 'Saldo Akhir',
         cell: (info) => qtyCell(info.getValue()),
     }),
-    columnHelper.accessor('closing_hpp', {
-        header: 'HPP Akhir',
-        cell: (info) => toRupiah(info.getValue()),
-    }),
     columnHelper.accessor('closing_value', {
         header: 'Nilai Akhir',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+    columnHelper.accessor('sell_price', {
+        header: 'Harga Jual',
+        cell: (info) => toRupiah(info.getValue()),
+    }),
+    columnHelper.accessor('closing_sell_value', {
+        header: 'Nilai Jual Akhir',
         cell: (info) => toRupiah(info.getValue()),
     }),
 ] as ColumnDef<StockValuationData>[];
 
 const defaultColumn: VisibilityState = {
-    opening_hpp: false,
-    closing_hpp: false,
+    hpp: false,
+    sell_price: false,
 };
 
 const cachedColumnKey = 'stockValuationColumnVisibility';
-const cachedColumn = JSON.parse(
-    localStorage.getItem(cachedColumnKey) || JSON.stringify(defaultColumn),
-);
+// Default digabung supaya kolom baru (mis. Harga Jual) ikut aturan default bagi cache lama.
+const cachedColumn: VisibilityState = {
+    ...defaultColumn,
+    ...JSON.parse(localStorage.getItem(cachedColumnKey) || '{}'),
+};
 
 type SummaryCardProps = {
     icon: React.ElementType;
@@ -348,16 +356,10 @@ export default ({
                             description={`${number(summary?.opening_qty ?? 0)} unit · posisi ${formatDate(start_at)} 00:00`}
                         />
                         <SummaryCard
-                            icon={ArrowDownToLine}
-                            label="Barang Masuk"
-                            value={number(summary?.qty_in ?? 0)}
-                            description="Unit masuk selama periode"
-                        />
-                        <SummaryCard
-                            icon={ArrowUpFromLine}
-                            label="Barang Keluar"
-                            value={number(summary?.qty_out ?? 0)}
-                            description="Unit keluar selama periode"
+                            icon={ArrowLeftRight}
+                            label="Mutasi Barang"
+                            value={`+${number(summary?.qty_in ?? 0)} / −${number(summary?.qty_out ?? 0)}`}
+                            description="Unit masuk / keluar selama periode"
                         />
                         <SummaryCard
                             icon={WalletCards}
@@ -368,6 +370,16 @@ export default ({
                             )}
                             valueClassName="text-emerald-600 dark:text-emerald-400"
                             description={`${number(summary?.closing_qty ?? 0)} unit · posisi ${formatDate(end_at)} 23:59`}
+                        />
+                        <SummaryCard
+                            icon={TrendingUp}
+                            iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                            label="Est. Nilai Jual"
+                            value={toRupiah(
+                                Number(summary?.closing_sell_value ?? 0),
+                            )}
+                            valueClassName="text-amber-600 dark:text-amber-400"
+                            description={`Potensi margin ${toRupiah(Number(summary?.closing_sell_value ?? 0) - Number(summary?.closing_value ?? 0))}`}
                         />
                     </div>
                 )}
@@ -417,11 +429,11 @@ export default ({
                         </div>
                     </div>
                     <p className="mb-4 text-sm text-muted-foreground">
-                        Nilai dihitung dengan HPP per tanggal (rata-rata harga
-                        beli barang masuk s/d tanggal tersebut). Saldo awal =
-                        posisi tanggal awal pukul 00:00 WIB, saldo akhir =
-                        posisi tanggal akhir pukul 23:59 WIB (atau saat ini bila
-                        tanggal akhir belum lewat).
+                        Qty saldo awal = posisi tanggal awal pukul 00:00 WIB,
+                        saldo akhir = posisi tanggal akhir pukul 23:59 WIB (atau
+                        saat ini bila belum lewat). Nilai = qty × HPP produk
+                        saat ini; nilai jual = saldo akhir × harga jual saat
+                        ini.
                     </p>
                     <DataTable
                         loading={!pagination}

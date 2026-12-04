@@ -2,12 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Helpers\Helper;
 use App\Services\AssetCategoryService;
 use App\Services\ReportPdfService;
 use Inertia\Inertia;
-use Symfony\Component\HttpFoundation\Response;
-use Throwable;
+use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class AssetCategoryController extends Controller
 {
@@ -15,56 +14,48 @@ class AssetCategoryController extends Controller
         protected AssetCategoryService $service
     ) {}
 
-    public function index()
+    public function index(): Response
     {
-        try {
-            $pagination = Inertia::defer(fn () => $this->service->getCategoryAssets());
-            $locationOptions = $this->service->getLocationOptions();
-            $summary = Inertia::defer(fn () => $this->service->getAssetSummary());
-
-            return Inertia::render('reports/stocks/assetsbycategories/index', compact(
-                'pagination',
-                'locationOptions',
-                'summary'
-            ));
-        } catch (Throwable $e) {
-            Helper::logException($e, [
-                'source' => self::class,
-                'method' => __FUNCTION__,
-            ]);
-
-            throw $e;
-        }
+        // Tabel & ringkasan memakai satu query yang sama (hasilnya disimpan di service).
+        return Inertia::render('reports/stocks/assetsbycategories/index', [
+            'locationOptions' => $this->service->getLocationOptions(),
+            ...$this->service->periodDates(),
+            'pagination' => Inertia::defer(fn () => $this->service->getCategoryAssets()),
+            'summary' => Inertia::defer(fn () => $this->service->getAssetSummary()),
+        ]);
     }
 
-    public function pdf(ReportPdfService $pdf): Response
+    public function pdf(ReportPdfService $pdf): HttpResponse
     {
         return $pdf->stream(
             'Laporan Nilai Aset Per Kategori',
             [
-                ReportPdfService::column('name', 'Nama Kategori'),
-                ReportPdfService::column('total_products', 'Varian Produk', 'number', true),
-                ReportPdfService::column('total_stock', 'Total Stok Unit', 'number', true),
-                ReportPdfService::column('total_buying_asset', 'Nilai Aset (Harga Beli)', 'currency', true),
-                ReportPdfService::column('total_selling_asset', 'Estimasi Nilai Jual', 'currency', true),
+                ReportPdfService::column('name', 'Kategori'),
+                ReportPdfService::column('total_products', 'Varian', 'number', true),
+                ReportPdfService::column('opening_qty', 'Saldo Awal', 'number', true),
+                ReportPdfService::column('opening_value', 'Nilai Awal', 'currency', true),
+                ReportPdfService::column('qty_in', 'Masuk', 'number', true),
+                ReportPdfService::column('qty_out', 'Keluar', 'number', true),
+                ReportPdfService::column('closing_qty', 'Saldo Akhir', 'number', true),
+                ReportPdfService::column('closing_value', 'Nilai Akhir', 'currency', true),
+                ReportPdfService::column('closing_sell_value', 'Est. Nilai Jual', 'currency', true),
             ],
-            $this->service->getCategoryAssetsForPdf(),
+            $this->service->rows()->take(ReportPdfService::MAX_ROWS + 1),
             [
+                'Periode' => $this->service->periodLabel(),
                 'Lokasi' => $pdf->locationsLabel(),
-                'Per Tanggal' => now()->locale('id')->translatedFormat('d F Y H:i'),
+                'Harga' => 'HPP & harga jual produk saat ini',
             ],
             function (): array {
                 $summary = $this->service->getAssetSummary();
 
                 return [
-                    'Kategori' => number_format((int) $summary?->total_categories, 0, ',', '.'),
-                    'Varian Produk' => number_format((int) $summary?->total_products, 0, ',', '.'),
-                    'Total Stok' => number_format((int) $summary?->grand_total_stock, 0, ',', '.'),
-                    'Nilai Aset' => 'Rp '.number_format((int) $summary?->grand_buying_asset, 0, ',', '.'),
-                    'Estimasi Nilai Jual' => 'Rp '.number_format((int) $summary?->grand_selling_asset, 0, ',', '.'),
+                    'Nilai Saldo Awal' => 'Rp '.number_format($summary['opening_value'], 0, ',', '.'),
+                    'Nilai Saldo Akhir' => 'Rp '.number_format($summary['closing_value'], 0, ',', '.'),
+                    'Est. Nilai Jual' => 'Rp '.number_format($summary['closing_sell_value'], 0, ',', '.'),
+                    'Qty Akhir' => number_format($summary['closing_qty'], 0, ',', '.'),
                 ];
             },
-            'portrait',
         );
     }
 }

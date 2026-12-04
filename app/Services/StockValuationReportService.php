@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Location;
+use App\Services\Concerns\PaginatesAggregatedRows;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -14,29 +15,35 @@ use Illuminate\Support\Str;
 
 /**
  * Laporan Nilai Stok per periode (rentang tanggal atau bulan): saldo awal, masuk, keluar,
- * saldo akhir (qty & nilai HPP).
+ * saldo akhir (qty & nilai HPP), plus nilai jual saldo akhir.
  *
  * Saldo dihitung MUNDUR dari stok saat ini (product_location_stocks.stock), bukan maju dari
  * jumlah seluruh ledger, karena ledger product_stock_movements tidak sepenuhnya cocok dengan
  * stok aktual. Dengan cara ini saldo akhir bulan berjalan selalu sama dengan laporan Sisa Stok:
  *   saldo pada waktu T = stok sekarang − Σ(masuk − keluar) movement sejak T.
  *
- * Nilai memakai HPP per tanggal: rata-rata tertimbang harga beli barang masuk s/d tanggal itu
- * (rumus sama dengan ProductCogsCalculator). Produk tanpa catatan pembelian memakai HPP produk.
+ * Nilai memakai HPP produk TERAKHIR (products.cost_of_goods_sold, dijaga ProductCogsCalculator)
+ * untuk saldo awal maupun akhir, dan nilai jual memakai harga jual produk saat ini. Qty akurat
+ * per tanggal; harga selalu harga terkini (riwayat HPP/harga jual tidak dihitung ulang).
  */
 class StockValuationReportService
 {
+    use PaginatesAggregatedRows;
+
     /**
-     * resource_type movement yang dihitung sebagai barang masuk/pembelian untuk HPP.
-     * Versi tanpa namespace ditulis oleh aplikasi lain yang memakai database yang sama.
+     * Ekspresi per baris ledgerQuery(): qty saldo awal/akhir, masuk, keluar, HPP, dan harga jual.
      */
-    public const PURCHASE_RESOURCE_TYPES = [
-        'App\\Models\\Product',
-        'App\\Models\\ProductImportService',
-        'Product',
-        'ProductImportService',
-        'ManualImport',
-    ];
+    public const OPENING_QTY = '(pls.stock - COALESCE(m.net_from_start, 0))';
+
+    public const CLOSING_QTY = '(pls.stock - COALESCE(m.net_after_end, 0))';
+
+    public const QTY_IN = 'COALESCE(m.qty_in, 0)';
+
+    public const QTY_OUT = 'COALESCE(m.qty_out, 0)';
+
+    public const HPP = 'CAST(p.cost_of_goods_sold AS SIGNED)';
+
+    public const SELL_PRICE = 'CAST(p.sell_price AS SIGNED)';
 
     /**
      * Zona waktu kolom product_stock_movements.created_at (POS menyimpan dalam UTC).
@@ -111,20 +118,7 @@ class StockValuationReportService
 
     public function getRows(): LengthAwarePaginator
     {
-        $rows = $this->rows();
-        $perPage = (int) request('per_page', 10);
-        $page = LengthAwarePaginator::resolveCurrentPage();
-
-        return new LengthAwarePaginator(
-            $rows->forPage($page, $perPage)->values(),
-            $rows->count(),
-            $perPage,
-            $page,
-            [
-                'path' => LengthAwarePaginator::resolveCurrentPath(),
-                'query' => request()->query(),
-            ],
-        );
+        return $this->paginateRows($this->rows());
     }
 
     /**
@@ -143,6 +137,7 @@ class StockValuationReportService
             'qty_out' => (int) $rows->sum('qty_out'),
             'closing_qty' => (int) $rows->sum('closing_qty'),
             'closing_value' => (int) $rows->sum('closing_value'),
+            'closing_sell_value' => (int) $rows->sum('closing_sell_value'),
         ];
     }
 
@@ -160,8 +155,8 @@ class StockValuationReportService
     {
         $openingQty = (int) $row->opening_qty;
         $closingQty = (int) $row->closing_qty;
-        $openingHpp = (int) round((float) $row->opening_hpp);
-        $closingHpp = (int) round((float) $row->closing_hpp);
+        $hpp = (int) $row->hpp;
+        $sellPrice = (int) $row->sell_price;
 
         return [
             'product_name' => $row->product_name,
@@ -169,75 +164,25 @@ class StockValuationReportService
             'category_name' => $row->category_name,
             'product_unit_name' => $row->product_unit_name,
             'opening_qty' => $openingQty,
-            'opening_hpp' => $openingHpp,
-            'opening_value' => $openingQty * $openingHpp,
+            'hpp' => $hpp,
+            'opening_value' => $openingQty * $hpp,
             'qty_in' => (int) $row->qty_in,
             'qty_out' => (int) $row->qty_out,
             'closing_qty' => $closingQty,
-            'closing_hpp' => $closingHpp,
-            'closing_value' => $closingQty * $closingHpp,
+            'closing_value' => $closingQty * $hpp,
+            'sell_price' => $sellPrice,
+            'closing_sell_value' => $closingQty * $sellPrice,
         ];
     }
 
     private function query(): Builder
     {
-        $entityId = auth()->user()?->entity?->id;
-        $locationIds = $this->locationIds();
-        [$startAt, $endAt] = $this->storageRange();
+        $openingQty = 'SUM('.self::OPENING_QTY.')';
+        $qtyIn = 'SUM('.self::QTY_IN.')';
+        $qtyOut = 'SUM('.self::QTY_OUT.')';
+        $closingQty = 'SUM('.self::CLOSING_QTY.')';
 
-        // Movement sejak awal bulan, dipecah: di dalam bulan vs setelah bulan.
-        $movements = DB::table('product_stock_movements')
-            ->whereIn('location_id', $locationIds)
-            ->where('created_at', '>=', $startAt)
-            ->select('location_id', 'product_id', 'product_unit_id')
-            ->selectRaw('SUM(CAST(stock_in AS SIGNED) - CAST(stock_out AS SIGNED)) AS net_from_start')
-            ->selectRaw('SUM(CASE WHEN created_at < ? THEN stock_in ELSE 0 END) AS qty_in', [$endAt])
-            ->selectRaw('SUM(CASE WHEN created_at < ? THEN stock_out ELSE 0 END) AS qty_out', [$endAt])
-            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN CAST(stock_in AS SIGNED) - CAST(stock_out AS SIGNED) ELSE 0 END) AS net_after_end', [$endAt])
-            ->groupBy('location_id', 'product_id', 'product_unit_id');
-
-        // HPP per tanggal: s/d awal bulan (saldo awal) dan s/d akhir bulan (saldo akhir).
-        $hpp = DB::table('product_stock_movements')
-            ->whereIn('resource_type', self::PURCHASE_RESOURCE_TYPES)
-            ->whereColumn('stock_in', '>', 'stock_out')
-            ->where('created_at', '<', $endAt)
-            ->whereIn('product_id', fn (Builder $q) => $q->select('id')->from('products')->where('entity_id', $entityId))
-            ->select('product_id')
-            ->selectRaw(
-                'SUM(CASE WHEN created_at < ? THEN CAST(buying_price AS SIGNED) * stock_in END)'
-                .' / NULLIF(SUM(CASE WHEN created_at < ? THEN stock_in END), 0) AS hpp_open',
-                [$startAt, $startAt]
-            )
-            ->selectRaw('SUM(CAST(buying_price AS SIGNED) * stock_in) / NULLIF(SUM(stock_in), 0) AS hpp_close')
-            ->groupBy('product_id');
-
-        // Stok sekarang per lokasi/produk/satuan. Dijumlah dulu karena bisa ada baris ganda
-        // (lihat DuplicateLocationStockTest); tanpa ini movement ikut terhitung berkali-kali.
-        $stocks = DB::table('product_location_stocks')
-            ->whereNull('deleted_at')
-            ->whereIn('location_id', $locationIds)
-            ->select('location_id', 'product_id', 'product_unit_id')
-            ->selectRaw('SUM(CAST(stock AS SIGNED)) AS stock')
-            ->groupBy('location_id', 'product_id', 'product_unit_id');
-
-        $openingQty = 'SUM(pls.stock - COALESCE(m.net_from_start, 0))';
-        $qtyIn = 'SUM(COALESCE(m.qty_in, 0))';
-        $qtyOut = 'SUM(COALESCE(m.qty_out, 0))';
-        $closingQty = 'SUM(pls.stock - COALESCE(m.net_after_end, 0))';
-
-        return DB::query()
-            ->fromSub($stocks, 'pls')
-            ->join('products as p', 'p.id', '=', 'pls.product_id')
-            ->join('product_units as pu', 'pu.id', '=', 'pls.product_unit_id')
-            ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.product_category_id')
-            ->leftJoinSub($movements, 'm', function (JoinClause $join) {
-                $join->on('m.location_id', '=', 'pls.location_id')
-                    ->on('m.product_id', '=', 'pls.product_id')
-                    ->on('m.product_unit_id', '=', 'pls.product_unit_id');
-            })
-            ->leftJoinSub($hpp, 'h', 'h.product_id', '=', 'p.id')
-            ->whereNull('p.deleted_at')
-            ->where('p.entity_id', $entityId)
+        return $this->ledgerQuery()
             ->when(request('search'), function (Builder $query, string $search) {
                 $query->where(function (Builder $q) use ($search) {
                     $q->where('p.name', 'like', "%{$search}%")
@@ -250,9 +195,9 @@ class StockValuationReportService
                 'p.sku as product_sku',
                 'pc.name as category_name',
                 'pu.name as product_unit_name',
+                'p.sell_price',
+                'p.cost_of_goods_sold as hpp',
             ])
-            ->selectRaw('COALESCE(h.hpp_open, p.cost_of_goods_sold) AS opening_hpp')
-            ->selectRaw('COALESCE(h.hpp_close, p.cost_of_goods_sold) AS closing_hpp')
             ->selectRaw("{$openingQty} AS opening_qty")
             ->selectRaw("{$qtyIn} AS qty_in")
             ->selectRaw("{$qtyOut} AS qty_out")
@@ -264,13 +209,63 @@ class StockValuationReportService
                 'pc.name',
                 'pu.id',
                 'pu.name',
+                'p.sell_price',
                 'p.cost_of_goods_sold',
-                'h.hpp_open',
-                'h.hpp_close',
             )
             ->havingRaw("{$openingQty} <> 0 OR {$qtyIn} <> 0 OR {$qtyOut} <> 0 OR {$closingQty} <> 0")
             ->orderBy('p.name')
             ->orderBy('pu.name');
+    }
+
+    /**
+     * Query dasar per baris stok (lokasi × produk × satuan) untuk periode & lokasi terpilih,
+     * dipakai bersama oleh laporan ini (per produk) dan Nilai Aset per Kategori.
+     *
+     * Alias yang tersedia: pls (stok sekarang), p (produk), pu (satuan), pc (kategori),
+     * m (mutasi sejak awal periode). Pakai konstanta OPENING_QTY dsb.
+     * untuk ekspresi per baris; belum ada select/group.
+     */
+    public function ledgerQuery(): Builder
+    {
+        $entityId = auth()->user()?->entity?->id;
+        $locationIds = $this->locationIds();
+        [$startAt, $endAt] = $this->storageRange();
+
+        // Movement sejak awal periode, dipecah: di dalam periode vs setelah periode.
+        $movements = DB::table('product_stock_movements')
+            ->whereIn('location_id', $locationIds)
+            ->where('created_at', '>=', $startAt)
+            ->select('location_id', 'product_id', 'product_unit_id')
+            ->selectRaw('SUM(CAST(stock_in AS SIGNED) - CAST(stock_out AS SIGNED)) AS net_from_start')
+            ->selectRaw('SUM(CASE WHEN created_at < ? THEN stock_in ELSE 0 END) AS qty_in', [$endAt])
+            ->selectRaw('SUM(CASE WHEN created_at < ? THEN stock_out ELSE 0 END) AS qty_out', [$endAt])
+            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN CAST(stock_in AS SIGNED) - CAST(stock_out AS SIGNED) ELSE 0 END) AS net_after_end', [$endAt])
+            ->groupBy('location_id', 'product_id', 'product_unit_id');
+
+        // Stok sekarang per lokasi/produk/satuan. Dijumlah dulu karena bisa ada baris ganda
+        // (lihat DuplicateLocationStockTest); tanpa ini movement ikut terhitung berkali-kali.
+        $stocks = DB::table('product_location_stocks')
+            ->whereNull('deleted_at')
+            ->whereIn('location_id', $locationIds)
+            ->select('location_id', 'product_id', 'product_unit_id')
+            ->selectRaw('SUM(CAST(stock AS SIGNED)) AS stock')
+            ->groupBy('location_id', 'product_id', 'product_unit_id');
+
+        return DB::query()
+            ->fromSub($stocks, 'pls')
+            ->join('products as p', 'p.id', '=', 'pls.product_id')
+            ->join('product_units as pu', 'pu.id', '=', 'pls.product_unit_id')
+            ->leftJoin('product_categories as pc', 'pc.id', '=', 'p.product_category_id')
+            ->leftJoinSub($movements, 'm', function (JoinClause $join) {
+                $join->on('m.location_id', '=', 'pls.location_id')
+                    ->on('m.product_id', '=', 'pls.product_id')
+                    ->on('m.product_unit_id', '=', 'pls.product_unit_id');
+            })
+            // Sebagian besar baris stok bernilai 0 tanpa mutasi di periode ini. Baris itu tidak
+            // mengubah total apa pun, jadi dibuang sebelum GROUP BY (agregasi jauh lebih ringan).
+            ->where(fn (Builder $q) => $q->where('pls.stock', '<>', 0)->orWhereNotNull('m.product_id'))
+            ->whereNull('p.deleted_at')
+            ->where('p.entity_id', $entityId);
     }
 
     /**
@@ -293,7 +288,7 @@ class StockValuationReportService
      *
      * @return array<int, int>
      */
-    private function locationIds(): array
+    public function locationIds(): array
     {
         $allowed = auth()->user()?->entity?->locations()->pluck('id')->map(fn ($id) => (int) $id)->all() ?? [];
 

@@ -31,6 +31,7 @@ class ReportPdfService
      * $rows: iterable (sebaiknya LazyCollection dari cursor()) — dibaca satu per satu, tidak ditampung di memori.
      * $filters: ['Periode' => '01 Jan 2026 - 07 Jan 2026', 'Lokasi' => 'Semua lokasi']
      * $summary: ['Total Stok' => '1.000'] — ditampilkan sebagai kotak ringkasan di atas tabel.
+     * $sections: tabel tambahan di bawah tabel utama, [['title' => 'Penjualan', 'columns' => [...], 'rows' => iterable]].
      */
     public function stream(
         string $title,
@@ -39,6 +40,7 @@ class ReportPdfService
         array $filters = [],
         array|Closure $summary = [],
         string $orientation = 'landscape',
+        array $sections = [],
     ): Response {
         $entity = auth()->user()?->entity;
 
@@ -87,6 +89,11 @@ class ReportPdfService
         }
 
         $this->drawTable($pdf, $columns, $rows);
+
+        foreach ($sections as $section) {
+            $pdf->drawSectionTitle($section['title']);
+            $this->drawTable($pdf, $section['columns'], $section['rows']);
+        }
 
         $fileName = Str::slug($title.' '.Carbon::now()->format('Y-m-d His')).'.pdf';
 

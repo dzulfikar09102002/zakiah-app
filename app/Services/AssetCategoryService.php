@@ -3,18 +3,32 @@
 namespace App\Services;
 
 use App\Models\Location;
-use App\Models\ProductCategory;
 use App\Services\Concerns\PaginatesAggregatedRows;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\LazyCollection;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
+/**
+ * Nilai Aset per Kategori untuk satu periode: saldo awal, masuk, keluar, saldo akhir
+ * (qty & nilai HPP terakhir) dan estimasi nilai jual saldo akhir.
+ *
+ * Perhitungan saldo & nilai sama persis dengan Laporan Nilai Stok (StockValuationReportService),
+ * hanya dikelompokkan per kategori, sehingga total kedua laporan selalu cocok.
+ */
 class AssetCategoryService
 {
     use PaginatesAggregatedRows;
 
-    public function getLocationOptions()
+    public const UNCATEGORIZED = 'Tanpa Kategori';
+
+    private ?Collection $rows = null;
+
+    public function __construct(
+        protected StockValuationReportService $valuation,
+    ) {}
+
+    public function getLocationOptions(): Collection
     {
         return Location::query()
             ->where('entity_id', auth()->user()?->entity?->id)
@@ -27,120 +41,93 @@ class AssetCategoryService
             ]);
     }
 
-    public function getCategoryAssets()
+    /**
+     * @return array{start_at: string, end_at: string}
+     */
+    public function periodDates(): array
     {
-        // Agregasi sekali jalan (bukan count + data), lihat PaginatesAggregatedRows.
-        return $this->paginateAggregated($this->categoryAssetQuery(), asModels: true);
+        return $this->valuation->periodDates();
     }
 
-    public function getCategoryAssetsForPdf(): LazyCollection
+    public function periodLabel(): string
     {
-        return $this->categoryAssetQuery()
-            ->limit(ReportPdfService::MAX_ROWS + 1)
-            ->cursor();
+        return $this->valuation->periodLabel();
     }
 
-    private function categoryAssetQuery(): Builder
+    public function getCategoryAssets(): LengthAwarePaginator
     {
-        $search = request('search', '');
-        $entityId = auth()->user()?->entity?->id;
+        return $this->paginateRows($this->rows());
+    }
 
-        $selectAll = request('select_all_location') !== '0';
-        $locs = array_map('intval', (array) request()->input('locs', []));
-        $excludeLocs = array_map('intval', (array) request()->input('exclude_locs', []));
+    /**
+     * Ringkasan dijumlah dari baris kategori yang sudah diambil (tanpa query kedua).
+     *
+     * @return array<string, int|string>
+     */
+    public function getAssetSummary(): array
+    {
+        $rows = $this->rows();
 
-        $allowedLocationIds = auth()->user()
-            ?->entity
-            ?->locations()
-            ?->pluck('id')
-            ?->toArray() ?? [];
+        return [
+            'period_label' => $this->periodLabel(),
+            'total_categories' => $rows->count(),
+            'total_products' => (int) $rows->sum('total_products'),
+            'opening_qty' => (int) $rows->sum('opening_qty'),
+            'opening_value' => (int) $rows->sum('opening_value'),
+            'qty_in' => (int) $rows->sum('qty_in'),
+            'qty_out' => (int) $rows->sum('qty_out'),
+            'closing_qty' => (int) $rows->sum('closing_qty'),
+            'closing_value' => (int) $rows->sum('closing_value'),
+            'closing_sell_value' => (int) $rows->sum('closing_sell_value'),
+        ];
+    }
 
-        return ProductCategory::query()
-            ->where('product_categories.entity_id', $entityId)
-            ->where('product_categories.status', 'active')
-            ->when($search, function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->whereLike('product_categories.name', "%$search%")
-                        ->orWhereLike('product_categories.search_name', "%$search%");
+    public function rows(): Collection
+    {
+        return $this->rows ??= $this->query()
+            ->get()
+            ->map(fn (object $row) => [
+                'id' => $row->id === null ? null : (int) $row->id,
+                'name' => $row->name ?? self::UNCATEGORIZED,
+                'total_products' => (int) $row->total_products,
+                'opening_qty' => (int) $row->opening_qty,
+                'opening_value' => (int) $row->opening_value,
+                'qty_in' => (int) $row->qty_in,
+                'qty_out' => (int) $row->qty_out,
+                'closing_qty' => (int) $row->closing_qty,
+                'closing_value' => (int) $row->closing_value,
+                'closing_sell_value' => (int) $row->closing_sell_value,
+            ]);
+    }
+
+    private function query(): Builder
+    {
+        $openingQty = StockValuationReportService::OPENING_QTY;
+        $closingQty = StockValuationReportService::CLOSING_QTY;
+        $qtyIn = StockValuationReportService::QTY_IN;
+        $qtyOut = StockValuationReportService::QTY_OUT;
+        $hpp = StockValuationReportService::HPP;
+        $sellPrice = StockValuationReportService::SELL_PRICE;
+
+        return $this->valuation->ledgerQuery()
+            ->when(request('search'), function (Builder $query, string $search) {
+                $query->where(function (Builder $q) use ($search) {
+                    $q->where('pc.name', 'like', "%{$search}%")
+                        ->orWhere('pc.search_name', 'like', "%{$search}%");
                 });
             })
-            ->leftJoin('products', function ($join) {
-                $join->on('products.product_category_id', '=', 'product_categories.id')
-                    ->whereNull('products.deleted_at')
-                    ->where('products.status', '=', 'active');
-            })
-            ->leftJoin('product_location_stocks', function ($join) use ($selectAll, $locs, $excludeLocs, $allowedLocationIds) {
-                $join->on('product_location_stocks.product_id', '=', 'products.id')
-                    ->whereNull('product_location_stocks.deleted_at');
-
-                if (! empty($allowedLocationIds)) {
-                    $join->whereIn('product_location_stocks.location_id', $allowedLocationIds);
-                }
-
-                if ($selectAll && count($excludeLocs) > 0) {
-                    $join->whereNotIn('product_location_stocks.location_id', $excludeLocs);
-                } elseif (! $selectAll && count($locs) > 0) {
-                    $join->whereIn('product_location_stocks.location_id', $locs);
-                } elseif (! $selectAll && empty($locs)) {
-                    $join->whereRaw('1 = 0');
-                }
-            })
-            ->select([
-                'product_categories.id',
-                'product_categories.name',
-                DB::raw('COUNT(DISTINCT products.id) as total_products'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED)), 0) as total_stock'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED) * CAST(products.last_buying_price AS SIGNED)), 0) as total_buying_asset'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED) * CAST(products.sell_price AS SIGNED)), 0) as total_selling_asset'),
-            ])
-            ->groupBy('product_categories.id', 'product_categories.name')
-            ->orderBy('product_categories.name', 'asc');
-    }
-
-    public function getAssetSummary()
-    {
-        $entityId = auth()->user()?->entity?->id;
-        $selectAll = request('select_all_location') !== '0';
-        $locs = array_map('intval', (array) request()->input('locs', []));
-        $excludeLocs = array_map('intval', (array) request()->input('exclude_locs', []));
-
-        $allowedLocationIds = auth()->user()
-            ?->entity
-            ?->locations()
-            ?->pluck('id')
-            ?->toArray() ?? [];
-
-        return ProductCategory::query()
-            ->where('product_categories.entity_id', $entityId)
-            ->where('product_categories.status', 'active')
-            ->leftJoin('products', function ($join) {
-                $join->on('products.product_category_id', '=', 'product_categories.id')
-                    ->whereNull('products.deleted_at')
-                    ->where('products.status', '=', 'active');
-            })
-            ->leftJoin('product_location_stocks', function ($join) use ($selectAll, $locs, $excludeLocs, $allowedLocationIds) {
-                $join->on('product_location_stocks.product_id', '=', 'products.id')
-                    ->whereNull('product_location_stocks.deleted_at');
-
-                if (! empty($allowedLocationIds)) {
-                    $join->whereIn('product_location_stocks.location_id', $allowedLocationIds);
-                }
-
-                if ($selectAll && count($excludeLocs) > 0) {
-                    $join->whereNotIn('product_location_stocks.location_id', $excludeLocs);
-                } elseif (! $selectAll && count($locs) > 0) {
-                    $join->whereIn('product_location_stocks.location_id', $locs);
-                } elseif (! $selectAll && empty($locs)) {
-                    $join->whereRaw('1 = 0');
-                }
-            })
-            ->select([
-                DB::raw('COUNT(DISTINCT product_categories.id) as total_categories'),
-                DB::raw('COUNT(DISTINCT products.id) as total_products'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED)), 0) as grand_total_stock'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED) * CAST(products.last_buying_price AS SIGNED)), 0) as grand_buying_asset'),
-                DB::raw('COALESCE(SUM(CAST(product_location_stocks.stock AS SIGNED) * CAST(products.sell_price AS SIGNED)), 0) as grand_selling_asset'),
-            ])
-            ->first();
+            ->select(['pc.id', 'pc.name'])
+            // Varian = produk yang punya stok atau mutasi pada periode/lokasi terpilih.
+            ->selectRaw('COUNT(DISTINCT p.id) AS total_products')
+            ->selectRaw("SUM({$openingQty}) AS opening_qty")
+            ->selectRaw("SUM({$openingQty} * {$hpp}) AS opening_value")
+            ->selectRaw("SUM({$qtyIn}) AS qty_in")
+            ->selectRaw("SUM({$qtyOut}) AS qty_out")
+            ->selectRaw("SUM({$closingQty}) AS closing_qty")
+            ->selectRaw("SUM({$closingQty} * {$hpp}) AS closing_value")
+            ->selectRaw("SUM({$closingQty} * {$sellPrice}) AS closing_sell_value")
+            ->groupBy('pc.id', 'pc.name')
+            ->havingRaw("SUM({$openingQty}) <> 0 OR SUM({$qtyIn}) <> 0 OR SUM({$qtyOut}) <> 0 OR SUM({$closingQty}) <> 0")
+            ->orderBy('pc.name');
     }
 }

@@ -44,6 +44,7 @@ import assetsByCategory from '@/routes/reports/assets-by-category';
 import roles from '@/routes/roles';
 import saleTransactions from '@/routes/sale-transactions';
 import stockRemaining from '@/routes/stock-remaining';
+import supplierCards from '@/routes/supplier-cards';
 import taxes from '@/routes/taxes';
 import userAccounts from '@/routes/user-accounts';
 import type { NavItem } from '@/types';
@@ -101,6 +102,10 @@ export const mainNavItems: NavItem[] = [
                     {
                         title: 'Nilai Stok Bulanan',
                         href: reportStockValuation.index().url,
+                    },
+                    {
+                        title: 'Kartu Supplier',
+                        href: supplierCards.index().url,
                     },
                 ],
             },

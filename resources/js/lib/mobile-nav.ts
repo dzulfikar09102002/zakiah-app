@@ -28,6 +28,7 @@ import {
     Store,
     Tags,
     TrendingUp,
+    Truck,
     UserRoundCheck,
     Users,
     UsersRound,
@@ -69,6 +70,7 @@ import assetsByCategory from '@/routes/reports/assets-by-category';
 import roles from '@/routes/roles';
 import saleTransactions from '@/routes/sale-transactions';
 import stockRemaining from '@/routes/stock-remaining';
+import supplierCards from '@/routes/supplier-cards';
 import taxes from '@/routes/taxes';
 import type { NavItem } from '@/types';
 
@@ -115,6 +117,7 @@ const iconByHref: Record<string, LucideIcon> = {
     [stockRemaining.chooseLocation().url]: PackageSearch,
     [assetsByCategory.index().url]: Gem,
     [reportStockValuation.index().url]: Wallet,
+    [supplierCards.index().url]: Truck,
     [reportEmployeeSummary.index().url]: TrendingUp,
     [reportEmployeeDetail.index().url]: FileBarChart,
     [reportTopCustomers.index().url]: Crown,
