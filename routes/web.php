@@ -40,6 +40,7 @@ use App\Http\Controllers\SellingController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StockCardReportController;
 use App\Http\Controllers\StockMovementReportController;
+use App\Http\Controllers\StockReconciliationController;
 use App\Http\Controllers\StockRemainingController;
 use App\Http\Controllers\StockValuationReportController;
 use App\Http\Controllers\SupplierCardController;
@@ -341,6 +342,12 @@ Route::middleware(['auth', 'verified', EnsureMenuAccess::class])->group(function
 
     Route::post('product-adjustment-stocks/{id}/reject', [ProductAdjustmentStockController::class, 'reject'])
         ->name('product-adjustment-stocks.reject');
+
+    Route::get('stock-reconciliations', [StockReconciliationController::class, 'index'])
+        ->name('stock-reconciliations.index');
+    Route::get('stock-reconciliations/stocks/{stock}/logs', [StockReconciliationController::class, 'logs'])
+        ->whereNumber('stock')
+        ->name('stock-reconciliations.logs');
 
     Route::resource('promos', PromoController::class)->except(['destroy']);
 

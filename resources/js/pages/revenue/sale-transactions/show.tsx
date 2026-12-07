@@ -97,6 +97,8 @@ type SaleTransaction = {
 
 type Props = {
     saleTransaction: SaleTransaction;
+    /** Sudah pernah di-refund lewat kasir: void ditolak, sisa barang di-refund di kasir. */
+    hasRefund: boolean;
 };
 
 const formatDateTime = (value?: string | null) => formatDate(value, true);
@@ -293,7 +295,10 @@ function VoidDialog({
     );
 }
 
-export default function SaleTransactionShow({ saleTransaction: t }: Props) {
+export default function SaleTransactionShow({
+    saleTransaction: t,
+    hasRefund,
+}: Props) {
     const [voidOpen, setVoidOpen] = useState(false);
 
     const title = t.sales_no;
@@ -340,13 +345,19 @@ export default function SaleTransactionShow({ saleTransaction: t }: Props) {
                         <PrintStrukButton
                             url={saleTransactions.struk(t.id).url}
                         />
-                        {!isVoid && (
+                        {!isVoid && !hasRefund && (
                             <Button
                                 variant="destructive"
                                 onClick={() => setVoidOpen(true)}
                             >
                                 <Ban /> Batalkan
                             </Button>
+                        )}
+                        {!isVoid && hasRefund && (
+                            <span className="inline-flex items-center gap-1.5 rounded-md border border-dashed px-3 text-xs text-muted-foreground">
+                                <Ban className="size-3.5" aria-hidden />
+                                Sudah di-refund · tidak bisa dibatalkan
+                            </span>
                         )}
                     </div>
                 </div>

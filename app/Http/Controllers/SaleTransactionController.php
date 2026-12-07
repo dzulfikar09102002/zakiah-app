@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\StatusEnum;
 use App\Services\DailySaleService;
 use App\Services\SaleTransactionService;
 use App\Services\SsoTicketService;
@@ -30,9 +29,10 @@ class SaleTransactionController extends Controller
         $saleTransaction = $this->service->findSaleTransaction($id);
         abort_if($saleTransaction == null, 404);
 
+        $hasRefund = $this->service->hasRefund($saleTransaction);
         $saleTransaction = $this->service->getDetail($saleTransaction);
 
-        return Inertia::render('revenue/sale-transactions/show', compact('saleTransaction'));
+        return Inertia::render('revenue/sale-transactions/show', compact('saleTransaction', 'hasRefund'));
     }
 
     /**
@@ -61,10 +61,6 @@ class SaleTransactionController extends Controller
 
         $saleTransaction = $this->service->findSaleTransaction($id);
         abort_if($saleTransaction == null, 404);
-
-        if ($saleTransaction->status === StatusEnum::Void->value) {
-            return back()->withErrors(['reason' => 'Transaksi sudah dibatalkan']);
-        }
 
         $employee = $request->user()->employee;
         if ($employee == null) {

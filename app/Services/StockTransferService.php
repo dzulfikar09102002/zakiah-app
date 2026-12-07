@@ -131,18 +131,18 @@ class StockTransferService
 
     public function approve(ProductTransferService $transfer, ?string $note): void
     {
-        $this->ensureStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
-
         DB::transaction(function () use ($transfer, $note) {
+            $transfer = $this->lockWithStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
+
             (new ProductTransferApprove($transfer->id, $this->employeeId()))->approve($note ?: null);
         });
     }
 
     public function reject(ProductTransferService $transfer, ?string $note): void
     {
-        $this->ensureStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
-
         DB::transaction(function () use ($transfer, $note) {
+            $transfer = $this->lockWithStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
+
             $transfer->employee_rejected_by = $this->employeeId();
             $transfer->rejected_at = now();
             $transfer->local_rejected_at = $this->localNow($transfer->to_location_id);
@@ -157,9 +157,9 @@ class StockTransferService
 
     public function cancel(ProductTransferService $transfer, ?string $note): void
     {
-        $this->ensureStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
-
         DB::transaction(function () use ($transfer, $note) {
+            $transfer = $this->lockWithStatus($transfer, StatusEnum::Requested->value, 'product_transfer_service');
+
             $transfer->employee_cancelled_by = $this->employeeId();
             $transfer->cancelled_at = now();
             $transfer->local_cancelled_at = $this->localNow($transfer->from_location_id);

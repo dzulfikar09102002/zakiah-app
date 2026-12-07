@@ -43,6 +43,7 @@ import reportTopCustomers from '@/routes/report-top-customers';
 import assetsByCategory from '@/routes/reports/assets-by-category';
 import roles from '@/routes/roles';
 import saleTransactions from '@/routes/sale-transactions';
+import stockReconciliations from '@/routes/stock-reconciliations';
 import stockRemaining from '@/routes/stock-remaining';
 import supplierCards from '@/routes/supplier-cards';
 import taxes from '@/routes/taxes';
@@ -170,6 +171,10 @@ export const mainNavItems: NavItem[] = [
             {
                 title: 'Penyesuaian Stok',
                 href: productAdjustmentStocks.index().url,
+            },
+            {
+                title: 'Rekonsiliasi Stok',
+                href: stockReconciliations.index().url,
             },
         ],
     },

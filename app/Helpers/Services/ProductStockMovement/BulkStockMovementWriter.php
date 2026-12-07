@@ -152,7 +152,7 @@ class BulkStockMovementWriter
             $idMarks = implode(',', array_fill(0, count($ids), '?'));
             $typeMarks = implode(',', array_fill(0, count($types), '?'));
             DB::update(
-                "UPDATE products p JOIN (SELECT product_id, SUM(buying_price * stock_in) / SUM(stock_in) AS cogs FROM product_stock_movements "
+                'UPDATE products p JOIN (SELECT product_id, SUM(buying_price * stock_in) / SUM(stock_in) AS cogs FROM product_stock_movements '
                 ."WHERE product_id IN ({$idMarks}) AND resource_type IN ({$typeMarks}) AND stock_in > stock_out GROUP BY product_id) c "
                 .'ON c.product_id = p.id SET p.cost_of_goods_sold = c.cogs, p.updated_at = ? WHERE c.cogs IS NOT NULL',
                 array_merge($ids, $types, [$now])
@@ -177,7 +177,7 @@ class BulkStockMovementWriter
             }
             $found = DB::select(
                 'SELECT id, location_id, product_id, product_unit_id FROM product_location_stocks WHERE (location_id, product_id, product_unit_id) IN ('
-                .implode(',', $tuples).') ORDER BY id FOR UPDATE',
+                .implode(',', $tuples).') AND deleted_at IS NULL ORDER BY id FOR UPDATE',
                 $bindings
             );
             foreach ($found as $stock) {

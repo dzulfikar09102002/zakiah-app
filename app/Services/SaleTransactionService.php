@@ -6,6 +6,7 @@ use App\Enums\StatusEnum;
 use App\Models\Employee;
 use App\Models\OrderType;
 use App\Models\ProductStockMovement;
+use App\Models\SaleRefund;
 use App\Models\SaleTransaction;
 use App\Models\SaleTransactionDetail;
 use Carbon\Carbon;
@@ -15,6 +16,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class SaleTransactionService
 {
@@ -123,6 +125,20 @@ class SaleTransactionService
     public function void(SaleTransaction $saleTransaction, Employee $employee, array $data): void
     {
         DB::transaction(function () use ($saleTransaction, $employee, $data) {
+            // Kunci transaksi lalu cek ulang dari database: klik ganda tidak boleh mengembalikan stok dua kali.
+            $saleTransaction = SaleTransaction::query()->lockForUpdate()->findOrFail($saleTransaction->id);
+
+            if ($saleTransaction->status === StatusEnum::Void->value) {
+                throw ValidationException::withMessages(['reason' => 'Transaksi sudah dibatalkan.']);
+            }
+
+            // Satu transaksi hanya boleh lewat satu jalur: refund (kasir) atau void (backoffice).
+            if ($this->hasRefund($saleTransaction)) {
+                throw ValidationException::withMessages([
+                    'reason' => 'Transaksi ini sudah pernah di-refund. Refund sisa barangnya lewat kasir.',
+                ]);
+            }
+
             $timezone = new DateTimeZone($saleTransaction->location_timezone);
 
             $saleTransaction->update([
@@ -142,6 +158,12 @@ class SaleTransactionService
                 $detail->status = 'void';
                 $detail->save();
 
+                // Pengaman kedua: hanya qty yang belum pernah dikembalikan.
+                $quantity = (int) $detail->quantity - (int) $detail->cancelled_quantity;
+                if ($quantity <= 0) {
+                    continue;
+                }
+
                 $movement = new ProductStockMovement;
 
                 $movement->product_id = $detail->product_id;
@@ -153,7 +175,7 @@ class SaleTransactionService
                 $movement->resource_type = $detail::class;
 
                 $movement->original_stock_out = 0;
-                $movement->original_stock_in = $detail->quantity;
+                $movement->original_stock_in = $quantity;
                 $movement->original_buying_price = $detail->product->cost_of_goods_sold;
                 $movement->conversion_stock = 1;
 
@@ -164,6 +186,19 @@ class SaleTransactionService
                 $movement->save();
             }
         });
+    }
+
+    /**
+     * Sudah pernah di-refund (sebagian atau seluruhnya) lewat kasir.
+     */
+    public function hasRefund(SaleTransaction $saleTransaction): bool
+    {
+        return (int) $saleTransaction->refunded_amount > 0
+            || SaleRefund::query()->where('sale_transaction_id', $saleTransaction->id)->exists()
+            || SaleTransactionDetail::query()
+                ->where('sale_transaction_id', $saleTransaction->id)
+                ->where('cancelled_quantity', '>', 0)
+                ->exists();
     }
 
     private function employeeName(?string $firstName, ?string $lastName, string $placeholderLastName): string

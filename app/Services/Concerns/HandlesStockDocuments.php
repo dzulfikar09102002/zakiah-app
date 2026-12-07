@@ -57,6 +57,25 @@ trait HandlesStockDocuments
     }
 
     /**
+     * Kunci baris dokumen lalu cek ulang statusnya dari database. Wajib dipanggil di dalam
+     * DB::transaction: klik ganda / dua admin bersamaan menunggu di sini, dan permintaan kedua
+     * melihat status yang sudah berubah sehingga pergerakan stok tidak tercatat dua kali.
+     *
+     * @template T of Model
+     *
+     * @param  T  $document
+     * @return T
+     */
+    protected function lockWithStatus(Model $document, string $status, string $key): Model
+    {
+        $locked = $document->newQuery()->lockForUpdate()->findOrFail($document->getKey());
+
+        $this->ensureStatus($locked, $status, $key);
+
+        return $locked;
+    }
+
+    /**
      * Isi snapshot produk (nama, sku, kode, kategori, satuan) seperti backend lama.
      */
     protected function fillProductSnapshot(Model $detail, Product $product, ?ProductUnit $unit = null): void

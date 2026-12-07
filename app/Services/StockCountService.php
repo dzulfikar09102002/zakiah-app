@@ -116,9 +116,9 @@ abstract class StockCountService
 
     public function update(Model $document, array $data): Model
     {
-        $this->ensureStatus($document, 'requested', $this->errorKey());
-
         return DB::transaction(function () use ($document, $data) {
+            $document = $this->lockWithStatus($document, 'requested', $this->errorKey());
+
             $document->note = $data['note'] ?? null;
             $document->updated_by = auth()->id();
             $document->save();
@@ -131,9 +131,9 @@ abstract class StockCountService
 
     public function destroy(Model $document): void
     {
-        $this->ensureStatus($document, 'requested', $this->errorKey());
-
         DB::transaction(function () use ($document) {
+            $document = $this->lockWithStatus($document, 'requested', $this->errorKey());
+
             $document->{$this->detailsRelation()}()->delete();
             $document->delete();
         });
@@ -141,22 +141,24 @@ abstract class StockCountService
 
     public function approve(Model $document, ?string $note): void
     {
-        $this->ensureStatus($document, 'requested', $this->errorKey());
-
-        DB::transaction(fn () => $this->markApproved($document, $note));
+        DB::transaction(function () use ($document, $note) {
+            $this->markApproved($this->lockWithStatus($document, 'requested', $this->errorKey()), $note);
+        });
     }
 
     public function reject(Model $document, ?string $note): void
     {
-        $this->ensureStatus($document, 'requested', $this->errorKey());
+        DB::transaction(function () use ($document, $note) {
+            $document = $this->lockWithStatus($document, 'requested', $this->errorKey());
 
-        $document->employee_rejected_by = $this->employeeId();
-        $document->rejected_at = now();
-        $document->local_rejected_at = $this->localNow($document->location_id);
-        $document->rejected_note = $note;
-        $document->status = 'rejected';
-        $document->updated_by = auth()->id();
-        $document->save();
+            $document->employee_rejected_by = $this->employeeId();
+            $document->rejected_at = now();
+            $document->local_rejected_at = $this->localNow($document->location_id);
+            $document->rejected_note = $note;
+            $document->status = 'rejected';
+            $document->updated_by = auth()->id();
+            $document->save();
+        });
     }
 
     public function getLocationOptions(): Collection
