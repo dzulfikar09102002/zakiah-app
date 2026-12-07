@@ -234,7 +234,7 @@ class StockReconciliationService
     public function paginate(): LengthAwarePaginator
     {
         $rows = $this->filtered()->values();
-        $perPage = max(1, min((int) request('per_page', 25), 100));
+        $perPage = max(1, min((int) request('per_page', 10), 100));
         $page = LengthAwarePaginator::resolveCurrentPage();
 
         return (new LengthAwarePaginator(

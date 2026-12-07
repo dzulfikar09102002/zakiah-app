@@ -336,7 +336,10 @@ it('rekonsiliasi menampilkan selisih toko dan menyembunyikan gudang', function (
     seedMismatches();
     $service = app(StockReconciliationService::class);
 
-    $rows = collect($service->paginate()->items())->keyBy('location_id');
+    $page = $service->paginate();
+    $rows = collect($page->items())->keyBy('location_id');
+
+    expect($page->perPage())->toBe(10);
     $summary = $service->summary();
 
     expect($rows->keys()->sort()->values()->all())->toBe([2, 3])

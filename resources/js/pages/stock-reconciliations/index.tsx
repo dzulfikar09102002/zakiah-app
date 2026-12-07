@@ -622,7 +622,7 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 function ListSkeleton() {
     return (
         <div className="divide-y" role="status" aria-label="Memuat data">
-            {Array.from({ length: 6 }).map((_, i) => (
+            {Array.from({ length: 10 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-4 px-4 py-3.5">
                     <div className="flex-1 space-y-1.5">
                         <Skeleton className="h-4 w-2/5" />
