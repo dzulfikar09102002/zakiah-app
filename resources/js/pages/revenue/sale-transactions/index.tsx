@@ -227,15 +227,17 @@ export default function SaleTransactionIndex({
             <Head title={title} />
             <Card>
                 <CardContent>
-                    <Form className="mb-4 grid gap-2 xl:flex xl:justify-between">
-                        <ColumnVisibilityDropdown table={table} />
+                    <Form className="mb-4 flex flex-col gap-2 xl:flex-row xl:items-start xl:justify-between">
+                        <div className="shrink-0">
+                            <ColumnVisibilityDropdown table={table} />
+                        </div>
 
-                        <div className="grid gap-2 lg:flex">
+                        <div className="grid gap-2 sm:grid-cols-2 lg:flex lg:flex-wrap lg:justify-end">
                             <Input
                                 name="search"
                                 placeholder="Cari no. penjualan / pelanggan"
                                 defaultValue={String(query.search ?? '')}
-                                className="lg:w-[220px]"
+                                className="sm:col-span-2 lg:w-64"
                             />
 
                             <DateRangePicker />
@@ -249,7 +251,7 @@ export default function SaleTransactionIndex({
                                 />
                             </div>
 
-                            <div className="lg:w-[190px]">
+                            <div className="min-w-0 lg:w-[200px]">
                                 <MultiSelect
                                     name="order_types[]"
                                     options={orderTypeOptions}
@@ -299,7 +301,10 @@ export default function SaleTransactionIndex({
                     </Form>
                     <div className="overflow-x-auto">
                         <DataTable
-                            loading={!pagination} columns={columns} table={table} />
+                            loading={!pagination}
+                            columns={columns}
+                            table={table}
+                        />
                     </div>
                     <TablePagination pagination={pagination} />
                 </CardContent>
