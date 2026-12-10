@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exports\StockValuationExport;
 use App\Services\ReportPdfService;
 use App\Services\StockValuationReportService;
+use Illuminate\Http\JsonResponse;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
@@ -25,6 +26,14 @@ class StockValuationReportController extends Controller
             'pagination' => Inertia::defer(fn () => $this->service->getRows()),
             'summary' => Inertia::defer(fn () => $this->service->getSummary()),
         ]);
+    }
+
+    /**
+     * Rincian per item untuk modal kartu Saldo Awal / Saldo Akhir (dimuat saat modal dibuka).
+     */
+    public function detail(): JsonResponse
+    {
+        return response()->json(['rows' => $this->service->getDetail()]);
     }
 
     public function pdf(ReportPdfService $pdf): HttpResponse
@@ -62,11 +71,19 @@ class StockValuationReportController extends Controller
         );
     }
 
-    public function export(): BinaryFileResponse
+    public function export(ReportPdfService $pdf): BinaryFileResponse
     {
-        $entityName = str_replace(' ', '-', (string) (auth()->user()?->entity?->name ?? 'Entity'));
-        $fileName = 'Nilai-Stok-'.$entityName.'-'.$this->service->periodSlug().'.xlsx';
+        $entity = (string) (auth()->user()?->entity?->name ?? 'Entity');
+        $fileName = 'Nilai-Stok-'.str_replace(' ', '-', $entity).'-'.$this->service->periodSlug().'.xlsx';
+        [$start, $end] = $this->service->period();
 
-        return Excel::download(new StockValuationExport($this->service->rows()), $fileName);
+        return Excel::download(new StockValuationExport($this->service->rows(), [
+            'Entitas' => $entity,
+            'Lokasi' => $pdf->locationsLabel(),
+            'Periode' => $this->service->periodLabel(),
+            'Posisi saldo' => 'Saldo awal per '.$start->locale('id')->translatedFormat('d F Y').' 00:00 WIB, saldo akhir per '
+                .$end->subDay()->locale('id')->translatedFormat('d F Y').' 23:59 WIB',
+            'Catatan' => 'Nilai = qty × HPP produk saat ini (bukan HPP historis per tanggal periode)',
+        ]), $fileName);
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -51,6 +52,12 @@ class StockValuationReportService
     public const STORAGE_TIMEZONE = 'UTC';
 
     public const REPORT_TIMEZONE = 'Asia/Jakarta';
+
+    /**
+     * Hasil agregasi disimpan sebentar supaya ringkasan, tabel, pindah halaman, modal rincian,
+     * dan export dengan filter yang sama tidak mengulang scan ledger yang berat.
+     */
+    public const CACHE_SECONDS = 60;
 
     private ?Collection $rows = null;
 
@@ -143,9 +150,43 @@ class StockValuationReportService
 
     public function rows(): Collection
     {
-        return $this->rows ??= $this->query()
-            ->get()
-            ->map(fn ($row) => $this->transform($row));
+        return $this->rows ??= collect(Cache::remember(
+            $this->cacheKey(),
+            self::CACHE_SECONDS,
+            fn () => $this->query()->get()->map(fn ($row) => $this->transform($row))->all(),
+        ));
+    }
+
+    /**
+     * Rincian per item untuk modal Saldo Awal / Saldo Akhir, dalam bentuk ringkas
+     * [produk, sku, satuan, hpp, qty awal, qty akhir] agar payload ribuan baris tetap kecil.
+     * Urutan dan isinya sama dengan rows(), jadi totalnya selalu sama dengan kartu ringkasan.
+     *
+     * @return array<int, array{0: string, 1: string, 2: string, 3: int, 4: int, 5: int}>
+     */
+    public function getDetail(): array
+    {
+        return $this->rows()
+            ->map(fn (array $row) => [
+                (string) $row['product_name'],
+                (string) $row['product_sku'],
+                (string) $row['product_unit_name'],
+                $row['hpp'],
+                $row['opening_qty'],
+                $row['closing_qty'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function cacheKey(): string
+    {
+        return 'stock-valuation:'.md5((string) json_encode([
+            auth()->user()?->entity?->id,
+            $this->locationIds(),
+            $this->storageRange(),
+            (string) request('search', ''),
+        ]));
     }
 
     /**

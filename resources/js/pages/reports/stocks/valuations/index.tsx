@@ -9,6 +9,7 @@ import {
 import { parseISO } from 'date-fns';
 import {
     ArrowLeftRight,
+    ChevronRight,
     FileSpreadsheet,
     Search,
     TrendingUp,
@@ -16,13 +17,17 @@ import {
     WalletCards,
 } from 'lucide-react';
 import QueryString from 'qs';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ColumnVisibilityDropdown from '@/components/column-visibility-dropdown';
 import DataTable from '@/components/data-table';
 import DateRangePicker from '@/components/date-range-picker';
 import { DeferredData, StatCardsSkeleton } from '@/components/deferred-data';
 import LocationDropdown from '@/components/location-dropdown';
 import PrintPdfButton from '@/components/print-pdf-button';
+import BalanceDetailDialog, {
+    type BalanceDetailRow,
+    type BalanceKind,
+} from '@/components/stock-valuation/balance-detail-dialog';
 import TablePagination from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import {
@@ -147,11 +152,11 @@ const columns = [
 ] as ColumnDef<StockValuationData>[];
 
 const defaultColumn: VisibilityState = {
-    hpp: false,
     sell_price: false,
 };
 
-const cachedColumnKey = 'stockValuationColumnVisibility';
+// v2: HPP kini tampil default; kunci baru agar cache lama (HPP tersembunyi) tidak terbawa.
+const cachedColumnKey = 'stockValuationColumnVisibility.v2';
 // Default digabung supaya kolom baru (mis. Harga Jual) ikut aturan default bagi cache lama.
 const cachedColumn: VisibilityState = {
     ...defaultColumn,
@@ -165,6 +170,7 @@ type SummaryCardProps = {
     value: string;
     valueClassName?: string;
     description: string;
+    onClick?: () => void;
 };
 
 const SummaryCard = ({
@@ -174,8 +180,25 @@ const SummaryCard = ({
     value,
     valueClassName,
     description,
+    onClick,
 }: SummaryCardProps) => (
-    <Card>
+    <Card
+        {...(onClick && {
+            role: 'button',
+            tabIndex: 0,
+            onClick,
+            onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onClick();
+                }
+            },
+        })}
+        className={cn(
+            onClick &&
+                'cursor-pointer transition-colors outline-none hover:border-primary/40 hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring',
+        )}
+    >
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
                 {label}
@@ -194,9 +217,32 @@ const SummaryCard = ({
                 {value}
             </div>
             <CardDescription className="mt-1">{description}</CardDescription>
+            {onClick && (
+                <p className="mt-2 flex items-center gap-0.5 text-xs font-medium text-primary">
+                    Lihat rincian item <ChevronRight className="size-3.5" />
+                </p>
+            )}
         </CardContent>
     </Card>
 );
+
+async function fetchDetail(url: string): Promise<BalanceDetailRow[]> {
+    const response = await fetch(url, {
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+    });
+
+    if (!response.ok) {
+        throw new Error(String(response.status));
+    }
+
+    const json = (await response.json()) as { rows: BalanceDetailRow[] };
+
+    return json.rows;
+}
 
 const parseToNumberArray = (val: unknown): number[] => {
     if (!val) return [];
@@ -261,6 +307,45 @@ export default ({
         event.preventDefault();
         const value = new FormData(event.currentTarget).get('search');
         visitWith({ search: String(value ?? '') || undefined });
+    };
+
+    // Rincian per item dimuat sekali saat modal pertama dibuka (per filter), lalu dipakai
+    // bersama oleh modal Saldo Awal & Saldo Akhir; cari/halaman dilakukan di browser.
+    const [detailKind, setDetailKind] = useState<BalanceKind | null>(null);
+    const [detailRows, setDetailRows] = useState<BalanceDetailRow[] | null>(
+        null,
+    );
+    const [detailError, setDetailError] = useState(false);
+    const detailFor = useRef<string | null>(null);
+
+    const loadDetail = useCallback(() => {
+        const search = window.location.search;
+
+        if (detailFor.current === search) {
+            return;
+        }
+
+        detailFor.current = search;
+        setDetailRows(null);
+        setDetailError(false);
+
+        fetchDetail(`${reportStockValuation.detail().url}${search}`)
+            .then((rows) => {
+                if (detailFor.current === search) {
+                    setDetailRows(rows);
+                }
+            })
+            .catch(() => {
+                if (detailFor.current === search) {
+                    detailFor.current = null;
+                    setDetailError(true);
+                }
+            });
+    }, []);
+
+    const openDetail = (kind: BalanceKind) => {
+        setDetailKind(kind);
+        loadDetail();
     };
 
     const handleExport = () => {
@@ -354,6 +439,7 @@ export default ({
                             )}
                             valueClassName="text-blue-600 dark:text-blue-400"
                             description={`${number(summary?.opening_qty ?? 0)} unit · posisi ${formatDate(start_at)} 00:00`}
+                            onClick={() => openDetail('opening')}
                         />
                         <SummaryCard
                             icon={ArrowLeftRight}
@@ -370,6 +456,7 @@ export default ({
                             )}
                             valueClassName="text-emerald-600 dark:text-emerald-400"
                             description={`${number(summary?.closing_qty ?? 0)} unit · posisi ${formatDate(end_at)} 23:59`}
+                            onClick={() => openDetail('closing')}
                         />
                         <SummaryCard
                             icon={TrendingUp}
@@ -443,6 +530,16 @@ export default ({
                     <TablePagination pagination={pagination} />
                 </CardContent>
             </Card>
+
+            <BalanceDetailDialog
+                kind={detailKind}
+                onClose={() => setDetailKind(null)}
+                rows={detailRows}
+                error={detailError}
+                onRetry={loadDetail}
+                openingLabel={`${formatDate(start_at)} 00:00`}
+                closingLabel={`${formatDate(end_at)} 23:59`}
+            />
         </AppLayout>
     );
 };

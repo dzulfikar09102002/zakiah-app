@@ -208,6 +208,8 @@ Route::middleware(['auth', 'verified', EnsureMenuAccess::class])->group(function
 
     Route::get('report-stock-valuation', [StockValuationReportController::class, 'index'])
         ->name('report-stock-valuation.index');
+    Route::get('report-stock-valuation/detail', [StockValuationReportController::class, 'detail'])
+        ->name('report-stock-valuation.detail');
     Route::get('report-stock-valuation/pdf', [StockValuationReportController::class, 'pdf'])
         ->name('report-stock-valuation.pdf');
     Route::get('report-stock-valuation/export', [StockValuationReportController::class, 'export'])

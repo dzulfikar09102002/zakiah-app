@@ -124,3 +124,24 @@ it('melewati produk tanpa stok dan tanpa mutasi', function () {
     expect(valuationRows(['start_at' => '2026-09-01', 'end_at' => '2026-09-30'])->pluck('product_sku')->all())
         ->not->toContain('H-500');
 });
+
+it('mengirim rincian per item untuk modal saldo awal dan akhir', function () {
+    $response = $this->getJson(route('report-stock-valuation.detail', ['start_at' => '2026-09-01', 'end_at' => '2026-09-30']))
+        ->assertOk();
+
+    $rows = collect($response->json('rows'));
+    $kemeja = $rows->firstWhere(1, 'K-100');
+
+    // [produk, sku, satuan, hpp, qty awal, qty akhir]
+    expect($kemeja[3])->toBe(999)
+        ->and($kemeja[4])->toBe(13)
+        ->and($kemeja[5])->toBe(21);
+
+    // Total rincian = total kartu ringkasan.
+    request()->replace(['start_at' => '2026-09-01', 'end_at' => '2026-09-30']);
+    $summary = (new StockValuationReportService)->getSummary();
+
+    expect($rows->sum(fn ($r) => $r[3] * $r[4]))->toBe($summary['opening_value'])
+        ->and($rows->sum(fn ($r) => $r[3] * $r[5]))->toBe($summary['closing_value'])
+        ->and($rows->sum(4))->toBe($summary['opening_qty']);
+});
