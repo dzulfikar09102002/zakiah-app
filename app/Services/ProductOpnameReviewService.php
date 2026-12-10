@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Enums\OpnameReviewDecision;
 use App\Enums\OpnameSessionStatus;
 use App\Helpers\Services\ProductOpname\ProductOpnameApprovalService;
+use App\Helpers\Services\ProductStockMovement\BulkStockMovementWriter;
+use App\Helpers\Services\ProductStockMovement\StockCountReconciler;
 use App\Models\ProductOpnameService as ProductOpnameDocument;
 use App\Models\ProductOpnameServiceDetail;
 use App\Models\ProductOpnameSession;
@@ -363,6 +365,10 @@ class ProductOpnameReviewService
      * - Pakai stok sistem: fisiknya dinyatakan PJ sama dengan stok sistem, jadi catatan SO yang
      *   disamakan lewat satu baris koreksi atas nama PJ beserta alasannya. Keputusannya dilepas
      *   sehingga produk ini terhitung sesuai di laporan; jejaknya ada di baris koreksi itu.
+     *
+     * Hitung fisik juga jadi acuan riwayat pergerakan (StockCountReconciler): produk yang
+     * dihitung (diputuskan, atau ter-scan dan cocok) yang kolom stoknya menyimpang dari
+     * riwayat mendapat koreksi sistem, sehingga setelah sesi ditutup stok = riwayat.
      */
     public function applyLocked(ProductOpnameSession $session): void
     {
@@ -375,25 +381,79 @@ class ProductOpnameReviewService
             ->orderBy('product_id')
             ->get();
 
+        // Ter-scan dan cocok: tidak perlu keputusan, tapi tetap ikut direkon.
+        $matched = DB::query()
+            ->fromSub($this->rows($session), 'rows')
+            ->whereNull('decision')
+            ->where('scanned', 1)
+            ->where('difference_stock', 0)
+            ->orderBy('product_id')
+            ->get(['product_id', 'recorded_stock', 'counted_stock']);
+
+        $units = DB::table('products')
+            ->whereIn('id', $rows->pluck('product_id')->merge($matched->pluck('product_id'))->unique()->all())
+            ->pluck('product_unit_id', 'id');
+        $keyOf = fn (object $row): string => StockCountReconciler::key((int) $row->product_id, (int) ($units[$row->product_id] ?? 0));
+
+        $drifts = StockCountReconciler::measure(
+            (int) $session->location_id,
+            $rows->merge($matched)->map(fn (object $row) => [(int) $row->product_id, (int) ($units[$row->product_id] ?? 0)])->all(),
+        );
+
+        $movements = [];
+
         foreach ($rows as $row) {
+            $drift = $drifts[$keyOf($row)] ?? 0;
+
             if ((int) $row->decision === OpnameReviewDecision::Accepted->value) {
-                $detailId = $this->applyToStock($session, $row, $row->note, $employeeId);
+                $detail = $this->applyToStock($session, $row, $row->note, $employeeId, $drift);
+                $movements[] = ProductOpnameApprovalService::movementFor($detail);
 
                 DB::table('product_opname_session_reviews')
                     ->where('session_id', $session->id)
                     ->where('product_id', $row->product_id)
-                    ->update(['product_opname_service_detail_id' => $detailId]);
+                    ->update(['product_opname_service_detail_id' => $detail->id]);
 
                 continue;
             }
 
             $this->recordPicCorrection($session, $row, $employeeId);
 
+            // Fisik = stok sistem: stok tetap, riwayat disamakan dengan stok sistem.
+            if ($drift !== 0) {
+                $detail = $this->applyToStock($session, (object) [
+                    'product_id' => $row->product_id,
+                    'recorded_stock' => (int) $row->recorded_stock,
+                    'counted_stock' => (int) $row->recorded_stock,
+                    'difference_stock' => 0,
+                ], $row->note, $employeeId, $drift);
+                $movements[] = ProductOpnameApprovalService::movementFor($detail);
+            }
+
             DB::table('product_opname_session_reviews')
                 ->where('session_id', $session->id)
                 ->where('product_id', $row->product_id)
                 ->delete();
         }
+
+        foreach ($matched as $row) {
+            $drift = $drifts[$keyOf($row)] ?? 0;
+
+            if ($drift === 0) {
+                continue;
+            }
+
+            $detail = $this->applyToStock($session, (object) [
+                'product_id' => $row->product_id,
+                'recorded_stock' => (int) $row->recorded_stock,
+                'counted_stock' => (int) $row->counted_stock,
+                'difference_stock' => 0,
+            ], null, $employeeId, $drift);
+            $movements[] = ProductOpnameApprovalService::movementFor($detail);
+        }
+
+        BulkStockMovementWriter::write(array_values(array_filter($movements)));
+        StockCountReconciler::clear((int) $session->location_id, $drifts);
     }
 
     private function recordPicCorrection(ProductOpnameSession $session, object $row, int $employeeId): void
@@ -431,10 +491,10 @@ class ProductOpnameReviewService
     }
 
     /**
-     * Buat baris dokumen opname lalu gerakkan stok. Lewat dokumen yang sudah ada supaya
-     * laporan kartu stok dan POS tetap melabelinya "Stok opname".
+     * Buat baris dokumen opname (pergerakannya ditulis massal oleh pemanggil). Lewat dokumen
+     * yang sudah ada supaya laporan kartu stok dan POS tetap melabelinya "Stok opname".
      */
-    private function applyToStock(ProductOpnameSession $session, object $row, ?string $note, int $employeeId): int
+    private function applyToStock(ProductOpnameSession $session, object $row, ?string $note, int $employeeId, int $systemCorrection = 0): ProductOpnameServiceDetail
     {
         $document = $this->documentFor($session, $employeeId);
         $product = $this->productsById([$row->product_id])[$row->product_id] ?? null;
@@ -444,12 +504,14 @@ class ProductOpnameReviewService
         }
 
         $userId = auth()->id();
+        $difference = (int) $row->difference_stock;
 
         $detail = new ProductOpnameServiceDetail([
             'product_category_id' => $product->product_category_id,
             'recorded_stock' => (int) $row->recorded_stock,
             'counted_stock' => (int) $row->counted_stock,
-            'difference_stock' => (int) $row->difference_stock,
+            'difference_stock' => $difference,
+            'system_correction' => $systemCorrection,
             'note' => $note,
         ]);
         $detail->product_opname_service_id = $document->id;
@@ -464,16 +526,14 @@ class ProductOpnameReviewService
 
         $document->recorded_product_count += 1;
         $document->counted_product_count += 1;
-        $document->difference_product_count += 1;
+        $document->difference_product_count += $difference !== 0 ? 1 : 0;
         $document->recorded_stock += (int) $row->recorded_stock;
         $document->counted_stock += (int) $row->counted_stock;
-        $document->difference_stock += (int) $row->difference_stock;
+        $document->difference_stock += $difference;
         $document->updated_by = $userId;
         $document->save();
 
-        (new ProductOpnameApprovalService($document))->createStockMovement($detail);
-
-        return $detail->id;
+        return $detail;
     }
 
     private function documentFor(ProductOpnameSession $session, int $employeeId): ProductOpnameDocument

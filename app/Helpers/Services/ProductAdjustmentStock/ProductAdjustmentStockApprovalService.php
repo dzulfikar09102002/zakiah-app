@@ -2,6 +2,7 @@
 
 namespace App\Helpers\Services\ProductAdjustmentStock;
 
+use App\Helpers\Services\ProductStockMovement\StockCountReconciler;
 use App\Models\ProductAdjustmentStock;
 use App\Models\ProductAdjustmentStockDetail;
 use App\Models\ProductLocationStock;
@@ -31,9 +32,29 @@ class ProductAdjustmentStockApprovalService
         // start transcation
         DB::beginTransaction();
         try {
-            foreach ($this->productAdjustmentStock->productAdjustmentStockDetails()->get() as $detail) {
+            $details = $this->productAdjustmentStock->productAdjustmentStockDetails()->get();
+            $locationId = (int) $this->productAdjustmentStock->location_id;
+
+            // Hitung fisik jadi acuan: drift kolom stok vs riwayat ikut dibereskan (lihat StockCountReconciler).
+            $drifts = StockCountReconciler::measure(
+                $locationId,
+                $details->map(fn ($detail) => [(int) $detail->product_id, (int) $detail->product_unit_id])->all(),
+            );
+            $pending = $drifts;
+
+            foreach ($details as $detail) {
+                $key = StockCountReconciler::key((int) $detail->product_id, (int) $detail->product_unit_id);
+                $detail->system_correction = $pending[$key] ?? 0;
+                unset($pending[$key]);
+
+                if ($detail->isDirty('system_correction')) {
+                    $detail->save();
+                }
+
                 $this->createStockMovement($detail);
             }
+
+            StockCountReconciler::clear($locationId, $drifts);
 
             DB::commit();
         } catch (Exception $e) {
@@ -45,7 +66,10 @@ class ProductAdjustmentStockApprovalService
 
     public function createStockMovement(ProductAdjustmentStockDetail $detail)
     {
-        if ($detail->difference_stock == 0) {
+        // Selisih fisik vs stok sistem + koreksi drift sistem (riwayat ikut sama dengan hitung fisik).
+        $quantity = (int) $detail->difference_stock + (int) ($detail->system_correction ?? 0);
+
+        if ($quantity === 0) {
             return;
         }
 
@@ -66,12 +90,12 @@ class ProductAdjustmentStockApprovalService
         $data->resource_id = $detail->id;
         $data->resource_type = $detail::class;
 
-        if ($detail->difference_stock < 0) {
-            $data->original_stock_out = abs($detail->difference_stock);
+        if ($quantity < 0) {
+            $data->original_stock_out = abs($quantity);
         }
 
-        if ($detail->difference_stock > 0) {
-            $data->original_stock_in = $detail->difference_stock;
+        if ($quantity > 0) {
+            $data->original_stock_in = $quantity;
         }
         $data->original_buying_price = $productLocationStock?->last_buy_price ?? 0;
         $data->conversion_stock = 1; // should find conversion, not for now

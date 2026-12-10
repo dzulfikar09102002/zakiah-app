@@ -17,18 +17,22 @@ class ProductAdjustmentStockDetail extends Model
         'recorded_stock',
         'counted_stock',
         'difference_stock',
+        'system_correction',
         'note',
     ];
 
-    public function product(): BelongsTo {
+    public function product(): BelongsTo
+    {
         return $this->belongsTo(Product::class);
     }
 
-    public function productUnit(): BelongsTo {
+    public function productUnit(): BelongsTo
+    {
         return $this->belongsTo(ProductUnit::class);
     }
 
-    public function productCategory(): BelongsTo {
+    public function productCategory(): BelongsTo
+    {
         return $this->belongsTo(ProductCategory::class);
     }
 }

@@ -3,8 +3,10 @@
 use App\Models\ProductOpnameSession;
 use App\Models\User;
 use App\Services\DocumentSignatureService;
+use App\Services\ProductAdjustmentStockService;
 use App\Services\ProductOpnameReviewService;
 use App\Services\ProductOpnameScanService;
+use App\Services\ProductOpnameService;
 use App\Services\ProductOpnameSessionService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -138,6 +140,7 @@ beforeEach(function () {
             $table->unsignedBigInteger('employee_approved_by')->nullable();
             $table->timestamp('approved_at')->nullable();
             $table->timestamp('local_approved_at')->nullable();
+            $table->text('approval_note')->nullable();
             $table->string('code');
             $table->string('status');
             $table->unsignedInteger('recorded_product_count');
@@ -175,6 +178,7 @@ beforeEach(function () {
             $table->integer('recorded_stock');
             $table->integer('counted_stock');
             $table->integer('difference_stock');
+            $table->integer('system_correction')->default(0);
             $table->text('note')->nullable();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->unsignedBigInteger('updated_by')->nullable();
@@ -673,8 +677,11 @@ it('tidak mengubah stok bila memakai stok sistem, lalu mencatatnya cocok lewat k
         ->post(route('product-opname-sessions.finish', $session->id), ['agreement' => true])
         ->assertSessionHasNoErrors();
 
+    // Stok sistem tetap 7. Fixture tanpa riwayat (drift 7), jadi riwayat disamakan lewat
+    // satu pergerakan koreksi sistem +7: stok = riwayat = 7.
     expect(($this->stock)(11))->toBe(7);
-    expect(DB::table('product_stock_movements')->where('product_id', 11)->count())->toBe(0);
+    expect((int) DB::table('product_stock_movements')->where('product_id', 11)->sum('stock_in'))->toBe(7);
+    expect((int) DB::table('product_opname_service_details')->where('product_id', 11)->value('system_correction'))->toBe(7);
 
     // Tidak ter-scan: catatan SO ditambah 7 atas nama PJ, sehingga klop dengan stok sistem.
     $correction = DB::table('product_opname_session_scans')->where('product_id', 11)->first();
@@ -1348,4 +1355,106 @@ it('merangkum sesuai dan pakai stok SO, lalu menghitung pakai stok sistem sebaga
         ->get(route('product-opname-sessions.report', ['id' => $session->id, 'raw' => 1]))
         ->assertOk()
         ->assertHeader('Content-Type', 'application/pdf');
+});
+
+/**
+ * Riwayat awal (tanpa observer) agar stok kolom menyimpang dari riwayat seperti data lama.
+ */
+function seedCountLedger(int $productId, int $net): void
+{
+    DB::table('product_stock_movements')->insert([
+        'product_id' => $productId,
+        'location_id' => 2,
+        'product_unit_id' => 1,
+        'resource_type' => 'App\Models\Product',
+        'resource_id' => $productId,
+        'stock_in' => max($net, 0),
+        'stock_out' => max(-$net, 0),
+        'buying_price' => 0,
+    ]);
+}
+
+function countLedgerOf(int $productId): int
+{
+    return (int) DB::table('product_stock_movements')
+        ->where('product_id', $productId)
+        ->where('location_id', 2)
+        ->selectRaw('COALESCE(SUM(stock_in), 0) - COALESCE(SUM(stock_out), 0) AS net')
+        ->value('net');
+}
+
+it('merekon riwayat saat sesi ditutup: stok dan riwayat sama dengan hasil hitung', function () {
+    seedCountLedger(10, 8);  // stok 5, riwayat 8 → drift −3
+    seedCountLedger(12, 3);  // stok 1, riwayat 3 → drift −2 (cocok saat scan)
+
+    $session = ($this->sessionInReview)();
+    ($this->lock)($session, 10, 1)->assertSessionHasNoErrors();  // pakai stok SO (3)
+    ($this->lock)($session, 11, 2)->assertSessionHasNoErrors();  // pakai stok sistem (7, riwayat 0)
+
+    $this->actingAs($this->pic)
+        ->post(route('product-opname-sessions.finish', $session->id), ['agreement' => true])
+        ->assertSessionHasNoErrors();
+
+    foreach ([10 => 3, 11 => 7, 12 => 1] as $productId => $expected) {
+        expect(($this->stock)($productId))->toBe($expected)
+            ->and(countLedgerOf($productId))->toBe($expected);
+    }
+
+    $details = DB::table('product_opname_service_details')->get()->keyBy('product_id');
+    expect((int) $details[10]->difference_stock)->toBe(-2)
+        ->and((int) $details[10]->system_correction)->toBe(-3)
+        ->and((int) $details[11]->difference_stock)->toBe(0)
+        ->and((int) $details[11]->system_correction)->toBe(7)
+        ->and((int) $details[12]->difference_stock)->toBe(0)
+        ->and((int) $details[12]->system_correction)->toBe(-2);
+
+    // Hanya selisih fisik yang terhitung sebagai produk selisih.
+    expect((int) DB::table('product_opname_services')->value('difference_product_count'))->toBe(1);
+});
+
+it('penyesuaian stok: hitung fisik jadi acuan riwayat, penjualan setelah hitung tetap terjaga', function () {
+    seedCountLedger(10, 8);  // stok 5, riwayat 8 → drift −3
+    $this->actingAs($this->pic);
+
+    $service = new ProductAdjustmentStockService;
+    $document = $service->store([
+        'location_id' => 2,
+        'auto_approve' => false,
+        'products' => [
+            ['product_id' => 10, 'counted_stock' => 4],
+            ['product_id' => 12, 'counted_stock' => 1],  // cocok, stok 1 tanpa riwayat → drift +1
+        ],
+    ]);
+
+    // Terjual 1 sebelum disetujui (POS: riwayat dan stok bergerak bersama).
+    seedCountLedger(10, -1);
+    DB::table('product_location_stocks')->where('product_id', 10)->decrement('stock');
+
+    $service->approve($document, null);
+
+    expect(($this->stock)(10))->toBe(3)
+        ->and(countLedgerOf(10))->toBe(3)
+        ->and(($this->stock)(12))->toBe(1)
+        ->and(countLedgerOf(12))->toBe(1);
+
+    $details = DB::table('product_adjustment_stock_details')->get()->keyBy('product_id');
+    expect((int) $details[10]->difference_stock)->toBe(-1)
+        ->and((int) $details[10]->system_correction)->toBe(-3)
+        ->and((int) $details[12]->system_correction)->toBe(1);
+});
+
+it('stok opname lewat form: tanpa drift hanya selisih fisik yang bergerak', function () {
+    seedCountLedger(10, 5);  // stok = riwayat
+    $this->actingAs($this->pic);
+
+    (new ProductOpnameService)->store([
+        'location_id' => 2,
+        'auto_approve' => true,
+        'products' => [['product_id' => 10, 'counted_stock' => 2]],
+    ]);
+
+    expect(($this->stock)(10))->toBe(2)
+        ->and(countLedgerOf(10))->toBe(2)
+        ->and((int) DB::table('product_opname_service_details')->value('system_correction'))->toBe(0)
+        ->and(DB::table('product_stock_movements')->where('product_id', 10)->count())->toBe(2);
 });

@@ -30,6 +30,23 @@ class BulkStockMovementWriter
             return;
         }
 
+        // SQL massal di bawah khusus MySQL 8 (VALUES ROW, FOR UPDATE). Di database lain (test
+        // SQLite) tulis per baris lewat model: observer memberi hasil yang sama.
+        if (DB::connection()->getDriverName() !== 'mysql') {
+            DB::transaction(function () use ($movements) {
+                foreach ($movements as $movement) {
+                    $data = new ProductStockMovement;
+                    foreach (self::COLUMNS as $column) {
+                        $data->{$column} = $movement[$column] ?? 0;
+                    }
+                    $data->original_product_unit_id = $movement['original_product_unit_id'] ?? null;
+                    $data->save();
+                }
+            });
+
+            return;
+        }
+
         DB::transaction(fn () => self::writeAll($movements));
     }
 

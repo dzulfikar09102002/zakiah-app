@@ -442,6 +442,8 @@ export interface StockCountDetail {
     recorded_stock: number;
     counted_stock: number;
     difference_stock: number;
+    /** Koreksi drift stok sistem vs riwayat saat disetujui (pergerakan = selisih + koreksi). */
+    system_correction?: number;
     note: string | null;
     product?: StockDocumentProduct | null;
 }

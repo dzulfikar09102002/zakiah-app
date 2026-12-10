@@ -73,6 +73,10 @@ export default function CountDocumentShow({ config, document }: Props) {
         0,
     );
     const isRequested = document.status === 'requested';
+    // Kolom koreksi sistem hanya muncul bila ada (dokumen lama / tanpa drift tidak perlu).
+    const hasCorrection = details.some(
+        (detail) => (detail.system_correction ?? 0) !== 0,
+    );
 
     const destroy = () => {
         if (!config.routes.destroy) return;
@@ -327,6 +331,11 @@ export default function CountDocumentShow({ config, document }: Props) {
                                     <TableHead className="text-right">
                                         Nilai Selisih
                                     </TableHead>
+                                    {hasCorrection && (
+                                        <TableHead className="text-right">
+                                            Koreksi Sistem
+                                        </TableHead>
+                                    )}
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -366,12 +375,25 @@ export default function CountDocumentShow({ config, document }: Props) {
                                                         ?.sell_price ?? 0),
                                             )}
                                         </TableCell>
+                                        {hasCorrection && (
+                                            <TableCell className="text-right">
+                                                {detail.system_correction ? (
+                                                    <DifferenceValue
+                                                        value={
+                                                            detail.system_correction
+                                                        }
+                                                    />
+                                                ) : (
+                                                    '-'
+                                                )}
+                                            </TableCell>
+                                        )}
                                     </TableRow>
                                 ))}
                                 {!shownDetails.length && (
                                     <TableRow>
                                         <TableCell
-                                            colSpan={8}
+                                            colSpan={hasCorrection ? 9 : 8}
                                             className="py-6 text-center text-muted-foreground"
                                         >
                                             Tidak ada produk
@@ -380,6 +402,14 @@ export default function CountDocumentShow({ config, document }: Props) {
                                 )}
                             </TableBody>
                         </Table>
+                        {hasCorrection && (
+                            <p className="mt-3 text-xs text-muted-foreground">
+                                Koreksi Sistem: selisih lama antara stok sistem
+                                dan riwayat keluar-masuk yang ikut disamakan
+                                saat disetujui, sehingga riwayat sama dengan
+                                hasil hitung fisik.
+                            </p>
+                        )}
                     </CardContent>
                 </Card>
             </div>

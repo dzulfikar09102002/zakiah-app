@@ -3,6 +3,7 @@
 namespace App\Helpers\Services\ProductOpname;
 
 use App\Helpers\Services\ProductStockMovement\BulkStockMovementWriter;
+use App\Helpers\Services\ProductStockMovement\StockCountReconciler;
 use App\Models\ProductLocationStock;
 use App\Models\ProductOpnameService;
 use App\Models\ProductOpnameServiceDetail;
@@ -32,14 +33,33 @@ class ProductOpnameApprovalService
         // start transcation
         DB::beginTransaction();
         try {
+            $details = $this->productOpnameService->productOpnameServiceDetails()->get();
+            $locationId = (int) $this->productOpnameService->location_id;
+
+            // Hitung fisik jadi acuan: drift kolom stok vs riwayat ikut dibereskan (lihat StockCountReconciler).
+            $drifts = StockCountReconciler::measure(
+                $locationId,
+                $details->map(fn ($detail) => [(int) $detail->product_id, (int) $detail->product_unit_id])->all(),
+            );
+            $pending = $drifts;
+
             $movements = [];
-            foreach ($this->productOpnameService->productOpnameServiceDetails()->get() as $detail) {
+            foreach ($details as $detail) {
+                $key = StockCountReconciler::key((int) $detail->product_id, (int) $detail->product_unit_id);
+                $detail->system_correction = $pending[$key] ?? 0;
+                unset($pending[$key]);
+
+                if ($detail->isDirty('system_correction')) {
+                    $detail->save();
+                }
+
                 $movement = $this->stockMovement($detail);
                 if ($movement !== null) {
                     $movements[] = $movement;
                 }
             }
             BulkStockMovementWriter::write($movements);
+            StockCountReconciler::clear($locationId, $drifts);
 
             DB::commit();
         } catch (Exception $e) {
@@ -49,9 +69,21 @@ class ProductOpnameApprovalService
         }
     }
 
+    /**
+     * Baris pergerakan (untuk BulkStockMovementWriter) dari satu detail, atau null bila 0.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function movementFor(ProductOpnameServiceDetail $detail): ?array
+    {
+        return (new self(new ProductOpnameService))->stockMovement($detail);
+    }
+
     private function stockMovement(ProductOpnameServiceDetail $detail): ?array
     {
-        if ($detail->difference_stock == 0) {
+        $quantity = self::quantity($detail);
+
+        if ($quantity === 0) {
             return null;
         }
 
@@ -61,8 +93,8 @@ class ProductOpnameApprovalService
             'product_unit_id' => $detail->product_unit_id,
         ])->first();
 
-        $stockIn = $detail->difference_stock > 0 ? $detail->difference_stock : 0;
-        $stockOut = $detail->difference_stock < 0 ? abs($detail->difference_stock) : 0;
+        $stockIn = $quantity > 0 ? $quantity : 0;
+        $stockOut = $quantity < 0 ? abs($quantity) : 0;
         $buyingPrice = $productLocationStock?->last_buy_price ?? 0;
 
         return [
@@ -82,9 +114,19 @@ class ProductOpnameApprovalService
         ];
     }
 
+    /**
+     * Selisih fisik vs stok sistem + koreksi drift sistem, sehingga riwayat = hitung fisik.
+     */
+    public static function quantity(ProductOpnameServiceDetail $detail): int
+    {
+        return (int) $detail->difference_stock + (int) ($detail->system_correction ?? 0);
+    }
+
     public function createStockMovement(ProductOpnameServiceDetail $detail)
     {
-        if ($detail->difference_stock == 0) {
+        $quantity = self::quantity($detail);
+
+        if ($quantity === 0) {
             return;
         }
 
@@ -105,12 +147,12 @@ class ProductOpnameApprovalService
         $data->resource_id = $detail->id;
         $data->resource_type = $detail::class;
 
-        if ($detail->difference_stock < 0) {
-            $data->original_stock_out = abs($detail->difference_stock);
+        if ($quantity < 0) {
+            $data->original_stock_out = abs($quantity);
         }
 
-        if ($detail->difference_stock > 0) {
-            $data->original_stock_in = $detail->difference_stock;
+        if ($quantity > 0) {
+            $data->original_stock_in = $quantity;
         }
         $data->original_buying_price = $productLocationStock?->last_buy_price ?? 0;
         $data->conversion_stock = 1; // should find conversion, not for now
